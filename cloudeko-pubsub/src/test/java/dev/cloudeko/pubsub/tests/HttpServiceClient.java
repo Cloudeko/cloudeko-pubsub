@@ -1,7 +1,7 @@
 package dev.cloudeko.pubsub.tests;
 
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
-import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpClientRequest;
 import io.vertx.core.http.HttpClientResponse;
@@ -38,9 +38,14 @@ public final class HttpServiceClient {
       options.putHeader(HttpHeaders.AUTHORIZATION, authorization);
     }
     HttpClientRequest request = client.request(options).await(TIMEOUT);
-    HttpClientResponse response = (body == null ? request.send() : request.send(body.toBuffer())).await(TIMEOUT);
-    Buffer content = response.body().await(TIMEOUT);
-    return new JsonResponse(response.statusCode(), content.length() == 0 ? new JsonObject() : content.toJsonObject());
+    Future<HttpClientResponse> response = body == null ? request.send() : request.send(body.toBuffer());
+    return response.compose(this::read).await(TIMEOUT);
+  }
+
+  private Future<JsonResponse> read(HttpClientResponse response) {
+    return response.body().map(content -> new JsonResponse(response.statusCode(), content.length() == 0
+        ? new JsonObject()
+        : content.toJsonObject()));
   }
 
   public record JsonResponse(int statusCode, JsonObject body) {
