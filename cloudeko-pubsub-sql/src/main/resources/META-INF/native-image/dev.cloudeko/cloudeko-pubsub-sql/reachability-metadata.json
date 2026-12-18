@@ -1,0 +1,7 @@
+{
+  "resources": [
+    {
+      "glob": "dev/cloudeko/pubsub/sql/migrations/*/*/*.sql"
+    }
+  ]
+}

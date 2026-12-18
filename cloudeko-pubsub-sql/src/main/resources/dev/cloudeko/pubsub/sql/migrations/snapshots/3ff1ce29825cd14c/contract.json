@@ -1,0 +1,248 @@
+{
+  "schemaVersion" : "1",
+  "storage" : {
+    "namespaces" : [ {
+      "tables" : [ {
+        "id" : "cloudeko.pubsub.sql.SubscriptionRow",
+        "name" : "pubsub_subscriptions",
+        "columns" : [ {
+          "id" : "1",
+          "name" : "broker",
+          "type" : {
+            "kind" : "text",
+            "length" : 63
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The name of the broker."
+          } ]
+        }, {
+          "id" : "2",
+          "name" : "name",
+          "type" : {
+            "kind" : "text",
+            "length" : 255
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The name of the subscription."
+          } ]
+        }, {
+          "id" : "3",
+          "name" : "topic",
+          "type" : {
+            "kind" : "text",
+            "length" : 255
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The topic of the subscription."
+          } ]
+        }, {
+          "id" : "4",
+          "name" : "subscription",
+          "type" : {
+            "kind" : "bytes"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The cloudeko.pubsub.v1.Subscription, with every default filled in."
+          } ]
+        } ],
+        "attributes" : [ {
+          "kind" : "primary_key",
+          "name" : "pk_pubsub_subscriptions",
+          "columns" : [ "broker", "name" ]
+        }, {
+          "kind" : "index",
+          "name" : "ix_pubsub_subscriptions_broker_topic",
+          "columns" : [ "broker", "topic" ],
+          "unique" : false
+        }, {
+          "kind" : "comment",
+          "text" : "A subscription of a broker."
+        } ]
+      }, {
+        "id" : "cloudeko.pubsub.sql.EventRow",
+        "name" : "pubsub_events",
+        "columns" : [ {
+          "id" : "1",
+          "name" : "broker",
+          "type" : {
+            "kind" : "text",
+            "length" : 63
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The name of the broker."
+          } ]
+        }, {
+          "id" : "2",
+          "name" : "id",
+          "type" : {
+            "kind" : "text",
+            "length" : 36
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "A random UUID of the row, not the id of the event: an event that moves to a dead letter topic is a row of its own."
+          } ]
+        }, {
+          "id" : "3",
+          "name" : "topic",
+          "type" : {
+            "kind" : "text",
+            "length" : 255
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The topic that the event was published to."
+          } ]
+        }, {
+          "id" : "4",
+          "name" : "event",
+          "type" : {
+            "kind" : "bytes"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The cloudeko.pubsub.v1.Event."
+          } ]
+        }, {
+          "id" : "5",
+          "name" : "publish_time",
+          "type" : {
+            "kind" : "integer",
+            "size" : "INT64"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "When the event was published, in milliseconds since the epoch."
+          } ]
+        } ],
+        "attributes" : [ {
+          "kind" : "primary_key",
+          "name" : "pk_pubsub_events",
+          "columns" : [ "broker", "id" ]
+        }, {
+          "kind" : "comment",
+          "text" : "An event that a delivery waits to send."
+        } ]
+      }, {
+        "id" : "cloudeko.pubsub.sql.DeliveryRow",
+        "name" : "pubsub_deliveries",
+        "columns" : [ {
+          "id" : "1",
+          "name" : "broker",
+          "type" : {
+            "kind" : "text",
+            "length" : 63
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The name of the broker."
+          } ]
+        }, {
+          "id" : "2",
+          "name" : "subscription",
+          "type" : {
+            "kind" : "text",
+            "length" : 255
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The name of the subscription."
+          } ]
+        }, {
+          "id" : "3",
+          "name" : "event_id",
+          "type" : {
+            "kind" : "text",
+            "length" : 36
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The id of the row of the event."
+          } ]
+        }, {
+          "id" : "4",
+          "name" : "attempt",
+          "type" : {
+            "kind" : "integer",
+            "size" : "INT32"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "How many times the event was sent to the subscription."
+          } ]
+        }, {
+          "id" : "5",
+          "name" : "due_time",
+          "type" : {
+            "kind" : "integer",
+            "size" : "INT64"
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "When the delivery is due, or when its lease ends while it is leased, in milliseconds since the epoch."
+          } ]
+        }, {
+          "id" : "6",
+          "name" : "lease_id",
+          "type" : {
+            "kind" : "text",
+            "length" : 32
+          },
+          "attributes" : [ {
+            "kind" : "not_null"
+          }, {
+            "kind" : "comment",
+            "text" : "The id of the lease that holds the delivery, or empty when no lease holds it."
+          } ]
+        } ],
+        "attributes" : [ {
+          "kind" : "primary_key",
+          "name" : "pk_pubsub_deliveries",
+          "columns" : [ "broker", "subscription", "event_id" ]
+        }, {
+          "kind" : "index",
+          "name" : "ix_pubsub_deliveries_broker_subscription_due_time",
+          "columns" : [ "broker", "subscription", "due_time" ],
+          "unique" : false
+        }, {
+          "kind" : "comment",
+          "text" : "One event that waits for one subscription."
+        } ]
+      } ]
+    } ]
+  },
+  "storageHash" : "3ff1ce29825cd14c"
+}

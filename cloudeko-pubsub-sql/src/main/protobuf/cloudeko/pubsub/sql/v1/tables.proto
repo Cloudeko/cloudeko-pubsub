@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package cloudeko.pubsub.sql.v1;
+
+import "cloudeko/schema/v1/options.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "TablesProto";
+option java_package = "dev.cloudeko.pubsub.sql.table";
+
+// A subscription of a broker.
+message SubscriptionRow {
+  option (cloudeko.schema.v1.table) = {
+    name: "pubsub_subscriptions"
+    index: {fields: ["broker", "topic"]}
+  };
+
+  // The name of the broker.
+  string broker = 1 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 63}}];
+
+  // The name of the subscription.
+  string name = 2 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 255}}];
+
+  // The topic of the subscription.
+  string topic = 3 [(cloudeko.schema.v1.column).text = {length: 255}];
+
+  // The cloudeko.pubsub.v1.Subscription, with every default filled in.
+  bytes subscription = 4;
+}
+
+// An event that a delivery waits to send.
+message EventRow {
+  option (cloudeko.schema.v1.table) = {name: "pubsub_events"};
+
+  // The name of the broker.
+  string broker = 1 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 63}}];
+
+  // A random UUID of the row, not the id of the event: an event that moves to a dead letter topic is a row of its own.
+  string id = 2 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 36}}];
+
+  // The topic that the event was published to.
+  string topic = 3 [(cloudeko.schema.v1.column).text = {length: 255}];
+
+  // The cloudeko.pubsub.v1.Event.
+  bytes event = 4;
+
+  // When the event was published, in milliseconds since the epoch.
+  int64 publish_time = 5;
+}
+
+// One event that waits for one subscription.
+message DeliveryRow {
+  option (cloudeko.schema.v1.table) = {
+    name: "pubsub_deliveries"
+    index: {fields: ["broker", "subscription", "due_time"]}
+  };
+
+  // The name of the broker.
+  string broker = 1 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 63}}];
+
+  // The name of the subscription.
+  string subscription = 2 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 255}}];
+
+  // The id of the row of the event.
+  string event_id = 3 [(cloudeko.schema.v1.column) = {primary_key: true, text: {length: 36}}];
+
+  // How many times the event was sent to the subscription.
+  int32 attempt = 4;
+
+  // When the delivery is due, or when its lease ends while it is leased, in milliseconds since the epoch.
+  int64 due_time = 5;
+
+  // The id of the lease that holds the delivery, or empty when no lease holds it.
+  string lease_id = 6 [(cloudeko.schema.v1.column).text = {length: 32}];
+}

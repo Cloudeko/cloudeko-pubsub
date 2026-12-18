@@ -1,0 +1,290 @@
+syntax = "proto3";
+
+package cloudeko.pubsub.v1;
+
+import "cloudeko/pubsub/v1/events.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ServiceProto";
+option java_package = "dev.cloudeko.pubsub.api.v1";
+
+// The pub/sub service: topics and subscriptions of brokers, over connections. A caller connects to one broker with
+// `Connect`, and sends the token it returns in `Authorization: Bearer <TOKEN>` on every other call, as gRPC metadata or
+// as the HTTP header, with the scheme `Bearer` in any case. A call without a token, or with a token that is not a live
+// connection, fails with `UNAUTHENTICATED` before it does anything: over HTTP/JSON as `401` with the body
+// `{"code": 16, "message": "..."}`. Every program that can connect to the socket can call the service. No
+// answer and no error ever contains a password.
+service PubSubService {
+  // Returns the version of the service and how many connections and backends it has.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse) {
+    option (google.api.http) = {get: "/v1/status"};
+  }
+
+  // Connects to a broker and returns the token of the connection. The first connection to a backend opens it and
+  // applies the missing migrations of its database. Needs no token. Fails with `INVALID_ARGUMENT` when a field is
+  // missing or out of its limits, naming it, with `UNAVAILABLE` when the database cannot be reached, and with
+  // `PERMISSION_DENIED` when the database refuses the credentials.
+  rpc Connect(ConnectRequest) returns (Connection) {
+    option (google.api.http) = {post: "/v1/connections" body: "*"};
+  }
+
+  // Ends the connection of the token, and its streams with `UNAUTHENTICATED`. The backend closes when its last
+  // connection ends.
+  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse) {
+    option (google.api.http) = {post: "/v1/connections:disconnect" body: "*"};
+  }
+
+  // Publishes an event to a topic, and returns once the broker holds it. Every subscription of the topic at that moment
+  // gets the event. A topic with no subscription takes the event and keeps nothing. Fails with `INVALID_ARGUMENT` when
+  // the topic, the type or an attribute name is not valid, or when the event has more than 1 MiB.
+  rpc Publish(PublishRequest) returns (PublishResponse) {
+    option (google.api.http) = {post: "/v1/topics/{topic}:publish" body: "*"};
+  }
+
+  // Creates a subscription, which gets every event published to its topic from then on. Returns the subscription
+  // with its settings, the defaults filled in. Returns the subscription when one of that name exists with the same
+  // settings, and fails with `ALREADY_EXISTS` when it has other settings. Fails with `INVALID_ARGUMENT` when a field
+  // is missing or out of its limits, naming it.
+  rpc CreateSubscription(Subscription) returns (Subscription) {
+    option (google.api.http) = {post: "/v1/subscriptions/{name}" body: "*"};
+  }
+
+  // Returns a subscription. Fails with `NOT_FOUND` when the broker has no subscription of that name.
+  rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
+    option (google.api.http) = {get: "/v1/subscriptions/{name}"};
+  }
+
+  // Lists the subscriptions of the broker, by name.
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
+    option (google.api.http) = {get: "/v1/subscriptions"};
+  }
+
+  // Deletes a subscription and the events that wait for it, and ends its streams with `NOT_FOUND`. Fails with
+  // `NOT_FOUND` when the broker has no subscription of that name.
+  rpc DeleteSubscription(DeleteSubscriptionRequest) returns (DeleteSubscriptionResponse) {
+    option (google.api.http) = {delete: "/v1/subscriptions/{name}"};
+  }
+
+  // Streams the events of a subscription, each with its delivery id, until the caller closes the stream. The open
+  // streams of a subscription share its events: each delivery goes to one of them. A stream has at most 10 deliveries
+  // that wait for an acknowledgment. The stream keeps its connection alive while it is open. It ends with
+  // `UNAUTHENTICATED` when its connection ends, and with `NOT_FOUND` when its subscription is deleted. Fails with
+  // `NOT_FOUND` when the broker has no subscription of that name.
+  rpc StreamEvents(StreamEventsRequest) returns (stream Delivery) {
+    option (google.api.http) = {get: "/v1/subscriptions/{name}:stream"};
+  }
+
+  // Acknowledges a delivery of a subscription. Fails with `FAILED_PRECONDITION` when the delivery is unknown, is
+  // acknowledged already, or is past its acknowledgment deadline, with `NOT_FOUND` when the broker has no
+  // subscription of that name, and with `INVALID_ARGUMENT` when the action is missing.
+  rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse) {
+    option (google.api.http) = {post: "/v1/subscriptions/{name}:acknowledge" body: "*"};
+  }
+}
+
+// A request for the status of the service.
+message GetStatusRequest {
+}
+
+// The status of the service.
+message GetStatusResponse {
+  // The version of the service, such as `0.1.0`.
+  string version = 1;
+
+  // The number of live connections.
+  int32 connection_count = 2;
+
+  // The number of open backends: SQL pools, and the memory of the service once a connection uses it.
+  int32 backend_count = 3;
+}
+
+// A request to connect to a broker.
+message ConnectRequest {
+  // The broker: 1 to 63 lower-case letters, digits and `-`, starting with a letter. Required.
+  string broker = 1;
+
+  // The driver of the broker, with its settings. Required.
+  oneof driver {
+    // The memory of the service.
+    MemoryDriver memory = 2;
+
+    // A SQL database.
+    SqlDriver sql = 3;
+  }
+
+  // How long the connection lives without a call or an open stream: 10 s to 24 h. When it is missing, 15 min.
+  google.protobuf.Duration idle_timeout = 4;
+}
+
+// The memory of the service. Its subscriptions and events live as long as the service, and are gone after a restart.
+message MemoryDriver {
+}
+
+// A SQL database, which keeps every event until each of its subscriptions has it.
+message SqlDriver {
+  // The database: `sqlite:<PATH>`, relative to the data folder of the service, or `postgresql://<HOST>[:<PORT>]/<DB>`,
+  // `mariadb://<HOST>[:<PORT>]/<DB>` or `sqlserver://<HOST>[:<PORT>]/<DB>`. Required. It never contains a user or a
+  // password.
+  string url = 1;
+
+  // The user of a database server. Missing for `sqlite:`.
+  string username = 2;
+
+  // The password of the user. Missing for `sqlite:`. The service keeps it only in memory, and never returns it.
+  string password = 3;
+}
+
+// A connection to a broker.
+message Connection {
+  // The token of the connection, 32 random bytes in base64url. Every other call sends it.
+  string token = 1;
+
+  // The broker of the connection.
+  string broker = 2;
+
+  // When the connection ends unless a call or an open stream keeps it alive.
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+// A request to end the connection of its token.
+message DisconnectRequest {
+}
+
+// The end of a connection.
+message DisconnectResponse {
+}
+
+// An event to publish.
+message PublishRequest {
+  // The topic: 1 to 255 letters, digits, `.`, `_`, `-` and `/`, starting with a letter or a digit. Required.
+  string topic = 1;
+
+  // The event. Required.
+  Event event = 2;
+}
+
+// A published event.
+message PublishResponse {
+  // The id of the event, as the publisher sent it or the service set it.
+  string event_id = 1;
+}
+
+// A subscription of a topic.
+message Subscription {
+  // The name of the subscription: 1 to 255 letters, digits, `.`, `_`, `-` and `/`, starting with a letter or a digit.
+  // Required.
+  string name = 1;
+
+  // The topic of the subscription, with the same format as the name. Required.
+  string topic = 2;
+
+  // How long a delivery waits for its acknowledgment before it counts as `RETRY`: 1 s to 600 s. When it is missing,
+  // 60 s.
+  google.protobuf.Duration acknowledge_deadline = 3;
+
+  // How long the service waits before it sends an event again. When it is missing, 10 s doubling to 600 s.
+  RetryPolicy retry_policy = 4;
+
+  // Where an event goes that a subscriber rejects or keeps retrying. When it is missing, a retried event is sent
+  // until a subscriber accepts it, and a rejected event is dropped.
+  DeadLetter dead_letter = 5;
+}
+
+// The wait before the service sends an event again: `minimum_backoff` after the first send, doubling with each send,
+// and at most `maximum_backoff`.
+message RetryPolicy {
+  // The first wait: 0 s to 600 s. When it is missing, 10 s.
+  google.protobuf.Duration minimum_backoff = 1;
+
+  // The longest wait: 0 s to 600 s, and not less than `minimum_backoff`. When it is missing, 600 s.
+  google.protobuf.Duration maximum_backoff = 2;
+}
+
+// The topic of the events that a subscriber does not handle. An event goes there with two more attributes:
+// `deadletterreason`, `reject` or `attempts`, and `deadlettersource`, the topic it came from.
+message DeadLetter {
+  // The topic, on the same broker, with the format of a topic name. Required, and not the topic of the subscription.
+  string topic = 1;
+
+  // How many times the service sends an event before it goes to the dead letter topic: 1 to 100. Required.
+  int32 maximum_attempts = 2;
+}
+
+// A request for one subscription.
+message GetSubscriptionRequest {
+  // The name of the subscription. Required.
+  string name = 1;
+}
+
+// A request for every subscription of the broker.
+message ListSubscriptionsRequest {
+}
+
+// The subscriptions of the broker.
+message ListSubscriptionsResponse {
+  // The subscriptions, by name.
+  repeated Subscription subscriptions = 1;
+}
+
+// A request to delete a subscription.
+message DeleteSubscriptionRequest {
+  // The name of the subscription. Required.
+  string name = 1;
+}
+
+// A deleted subscription.
+message DeleteSubscriptionResponse {
+}
+
+// A request for the events of a subscription.
+message StreamEventsRequest {
+  // The name of the subscription. Required.
+  string name = 1;
+}
+
+// One send of an event to a stream of a subscription.
+message Delivery {
+  // The id of the delivery, which `Acknowledge` names.
+  string delivery_id = 1;
+
+  // How many times the service sent the event to the subscription: 1 on the first send.
+  int32 attempt = 2;
+
+  // The event.
+  Event event = 3;
+}
+
+// What a subscriber does with one delivery.
+message AcknowledgeRequest {
+  // The name of the subscription. Required.
+  string name = 1;
+
+  // The id of the delivery. Required.
+  string delivery_id = 2;
+
+  // What the subscriber does with the event. Required.
+  Action action = 3;
+
+  // What a subscriber does with an event.
+  enum Action {
+    // Missing: the call fails with `INVALID_ARGUMENT`.
+    ACTION_UNSPECIFIED = 0;
+
+    // Handled: the service forgets the delivery.
+    ACCEPT = 1;
+
+    // Not now: the service sends the event again after the wait of the retry policy, or moves it to the dead letter
+    // topic after `maximum_attempts` sends.
+    RETRY = 2;
+
+    // Never: the service moves the event to the dead letter topic, or drops it when the subscription has none.
+    REJECT = 3;
+  }
+}
+
+// An acknowledged delivery.
+message AcknowledgeResponse {
+}
