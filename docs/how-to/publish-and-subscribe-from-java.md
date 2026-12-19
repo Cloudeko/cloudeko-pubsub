@@ -7,7 +7,7 @@
    <dependency>
      <groupId>dev.cloudeko</groupId>
      <artifactId>cloudeko-pubsub-api</artifactId>
-     <version>0.1.0-SNAPSHOT</version>
+     <version>0.1.0</version>
    </dependency>
    ```
    <!-- x-release-please-end -->
