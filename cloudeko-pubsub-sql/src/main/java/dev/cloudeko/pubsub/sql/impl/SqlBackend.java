@@ -8,9 +8,6 @@ import io.vertx.sqlclient.Pool;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * A SQL database, through one pool, and its brokers by name.
- */
 public final class SqlBackend implements Backend {
 
   private final Pool pool;
@@ -23,7 +20,7 @@ public final class SqlBackend implements Backend {
   }
 
   @Override
-  public Broker broker(String name) {
+  public Broker getBroker(String name) {
     return brokerByName.computeIfAbsent(name, _ -> new SqlBroker(name, database));
   }
 

@@ -29,29 +29,29 @@ class MemoryDriverTest extends VertxTest {
   void givesTheSameBrokerForTheSameName() throws TimeoutException {
     Backend backend = driver.connect(vertx, new BackendSpecification.Memory()).await(TIMEOUT);
 
-    assertThat(backend.broker("main")).isSameAs(backend.broker("main")).isNotSameAs(backend.broker("other"));
+    assertThat(backend.getBroker("main")).isSameAs(backend.getBroker("main")).isNotSameAs(backend.getBroker("other"));
   }
 
   @Test
   void keepsTheBrokersWhenTheBackendCloses() throws TimeoutException {
     Backend backend = driver.connect(vertx, new BackendSpecification.Memory()).await(TIMEOUT);
-    backend.broker("main").createSubscription(Subscription.newBuilder().setName("billing").setTopic("orders").build())
+    backend.getBroker("main").createSubscription(Subscription.newBuilder().setName("billing").setTopic("orders").build())
         .await(TIMEOUT);
 
     backend.close().await(TIMEOUT);
     Backend secondBackend = driver.connect(vertx, new BackendSpecification.Memory()).await(TIMEOUT);
 
-    assertThat(secondBackend.broker("main").listSubscriptions().await(TIMEOUT)).extracting(Subscription::getName)
+    assertThat(secondBackend.getBroker("main").listSubscriptions().await(TIMEOUT)).extracting(Subscription::getName)
         .containsExactly("billing");
   }
 
   @Test
   void keepsTheBrokersOfEachDriverApart() throws TimeoutException {
-    driver.connect(vertx, new BackendSpecification.Memory()).await(TIMEOUT).broker("main").createSubscription(Subscription
+    driver.connect(vertx, new BackendSpecification.Memory()).await(TIMEOUT).getBroker("main").createSubscription(Subscription
         .newBuilder().setName("billing").setTopic("orders").build()).await(TIMEOUT);
 
     Backend otherBackend = new MemoryDriver().connect(vertx, new BackendSpecification.Memory()).await(TIMEOUT);
 
-    assertThat(otherBackend.broker("main").listSubscriptions().await(TIMEOUT)).isEmpty();
+    assertThat(otherBackend.getBroker("main").listSubscriptions().await(TIMEOUT)).isEmpty();
   }
 }

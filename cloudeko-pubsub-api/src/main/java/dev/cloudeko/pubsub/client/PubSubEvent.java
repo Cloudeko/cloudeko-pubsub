@@ -10,8 +10,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A CloudEvent. The service sets the id, the source and the time of an event that it publishes when they are not
- * set. An attribute that is not a field of the class is in {@link #getAttributes()}, as text.
+ * A CloudEvent. The service fills in a published event's id, source and time when they are not set. An attribute that
+ * has no field here is in {@link #getAttributes()}, as text.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -49,14 +49,14 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the id of the event, or {@code null} when it is not set
+   * @return the id, or {@code null} when it is not set
    */
   public String getId() {
     return id;
   }
 
   /**
-   * Set the id of the event, which its source makes unique. When it is not set, the service sets a random UUID.
+   * Set the id, unique within its source. The default is a random UUID.
    *
    * @param id the id
    * @return a reference to this, so the API can be used fluently
@@ -67,15 +67,14 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the source of the event, or {@code null} when it is not set
+   * @return the source, or {@code null} when it is not set
    */
   public String getSource() {
     return source;
   }
 
   /**
-   * Set the source of the event, a URI reference such as {@code /orders}. When it is not set, the service sets
-   * {@code /brokers/<BROKER>/topics/<TOPIC>}.
+   * Set the source, a URI reference such as {@code /orders}. The default is {@code /brokers/<BROKER>/topics/<TOPIC>}.
    *
    * @param source the source
    * @return a reference to this, so the API can be used fluently
@@ -86,14 +85,14 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the type of the event, or {@code null} when it is not set
+   * @return the type, or {@code null} when it is not set
    */
   public String getType() {
     return type;
   }
 
   /**
-   * Set the type of the event, such as {@code com.example.order.created}. It is required to publish the event.
+   * Set the type, such as {@code com.example.order.created}. Publishing requires it.
    *
    * @param type the type
    * @return a reference to this, so the API can be used fluently
@@ -104,14 +103,14 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the subject of the event, or {@code null} when it is not set
+   * @return the subject, or {@code null} when it is not set
    */
   public String getSubject() {
     return subject;
   }
 
   /**
-   * Set the subject of the event in the context of its source, such as the id of an order.
+   * Set the subject within the source, such as an order's id.
    *
    * @param subject the subject
    * @return a reference to this, so the API can be used fluently
@@ -129,7 +128,7 @@ public class PubSubEvent {
   }
 
   /**
-   * Set when the event happened. When it is not set, the service sets the time it takes the event.
+   * Set when the event happened. The default is the time the service takes it.
    *
    * @param time the time
    * @return a reference to this, so the API can be used fluently
@@ -140,14 +139,14 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the media type of the data, or {@code null} when it is not set
+   * @return the data's media type, or {@code null} when it is not set
    */
   public String getDataContentType() {
     return dataContentType;
   }
 
   /**
-   * Set the media type of the data, such as {@code application/json}.
+   * Set the data's media type, such as {@code application/json}.
    *
    * @param dataContentType the media type
    * @return a reference to this, so the API can be used fluently
@@ -158,14 +157,14 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the data of the event, or {@code null} when it has none
+   * @return the data, or {@code null} when there is none
    */
   public Buffer getData() {
     return data;
   }
 
   /**
-   * Set the data of the event. The whole event is at most 1 MiB.
+   * Set the data. The whole event is at most 1 MiB.
    *
    * @param data the data
    * @return a reference to this, so the API can be used fluently
@@ -176,15 +175,15 @@ public class PubSubEvent {
   }
 
   /**
-   * @return the attributes of the event that are not fields of this class, as text
+   * @return the attributes that have no field here, as text
    */
   public Map<String, String> getAttributes() {
     return attributes;
   }
 
   /**
-   * Set the attributes of the event that are not fields of this class. A name is 1 to 20 lower-case letters and
-   * digits, and is not the name of a field, such as {@code time}.
+   * Set the attributes that have no field here. A name is 1 to 20 lower-case letters and digits, and is not a field's
+   * name, such as {@code time}.
    *
    * @param attributes the attributes
    * @return a reference to this, so the API can be used fluently
@@ -196,10 +195,10 @@ public class PubSubEvent {
   }
 
   /**
-   * Add an attribute that is not a field of this class.
+   * Add an attribute that has no field here.
    *
-   * @param name the name: 1 to 20 lower-case letters and digits, and not the name of a field
-   * @param text the text of the attribute
+   * @param name 1 to 20 lower-case letters and digits, and not a field's name
+   * @param text the value
    * @return a reference to this, so the API can be used fluently
    */
   public PubSubEvent addAttribute(String name, String text) {
@@ -211,7 +210,7 @@ public class PubSubEvent {
   }
 
   /**
-   * @return a JSON representation of the event
+   * @return the event as JSON
    */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();

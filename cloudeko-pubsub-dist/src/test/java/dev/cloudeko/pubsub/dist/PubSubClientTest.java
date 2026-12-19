@@ -8,7 +8,6 @@ import dev.cloudeko.pubsub.PubSubServiceOptions;
 import dev.cloudeko.pubsub.api.v1.ConnectRequest;
 import dev.cloudeko.pubsub.api.v1.GetStatusRequest;
 import dev.cloudeko.pubsub.api.v1.PubSubServiceGrpcClient;
-import dev.cloudeko.pubsub.client.AcknowledgeAction;
 import dev.cloudeko.pubsub.client.BrokerDriver;
 import dev.cloudeko.pubsub.client.ConnectOptions;
 import dev.cloudeko.pubsub.client.PubSubBroker;
@@ -81,25 +80,59 @@ class PubSubClientTest extends VertxTest {
   }
 
   @Test
-  void forgetsADeliveryOnAccept() throws Exception {
+  void forgetsAnAcknowledgedDelivery() throws Exception {
     PubSubBroker broker = start(MEMORY);
     subscribe(broker, quickSubscription());
     publish(broker, "first");
 
-    take().acknowledge(AcknowledgeAction.ACCEPT).await(TIMEOUT);
+    take().acknowledge().await(TIMEOUT);
 
     assertThat(deliveries.poll(3, TimeUnit.SECONDS)).isNull();
   }
 
   @Test
-  void sendsAgainADeliveryToRetry() throws Exception {
+  void sendsADeliveryAgainForADeadlineOfZero() throws Exception {
     PubSubBroker broker = start(MEMORY);
     subscribe(broker, quickSubscription().setAcknowledgeDeadline(60_000));
     publish(broker, "first");
 
-    take().acknowledge(AcknowledgeAction.RETRY).await(TIMEOUT);
+    take().acknowledgeWithin(0).await(TIMEOUT);
 
     assertThat(take().getAttempt()).isEqualTo(2);
+  }
+
+  @Test
+  void extendsTheLeaseOfADelivery() throws Exception {
+    PubSubBroker broker = start(MEMORY);
+    subscribe(broker, quickSubscription().setAcknowledgeDeadline(2_000));
+    publish(broker, "first");
+    PubSubDelivery delivery = take();
+
+    delivery.acknowledgeWithin(10_000).await(TIMEOUT);
+
+    assertThat(deliveries.poll(3, TimeUnit.SECONDS)).isNull();
+    delivery.acknowledge().await(TIMEOUT);
+  }
+
+  @Test
+  void failsToAcknowledgeADeliveryWithinMoreThan600Seconds() throws Exception {
+    PubSubBroker broker = start(MEMORY);
+    subscribe(broker, quickSubscription().setAcknowledgeDeadline(60_000));
+    publish(broker, "first");
+    PubSubDelivery delivery = take();
+
+    assertFails(() -> delivery.acknowledgeWithin(600_001).await(TIMEOUT), GrpcStatus.INVALID_ARGUMENT, "'deadline'");
+  }
+
+  @Test
+  void failsToAcknowledgeADeliveryWithinANegativeTime() throws Exception {
+    PubSubBroker broker = start(MEMORY);
+    subscribe(broker, quickSubscription().setAcknowledgeDeadline(60_000));
+    publish(broker, "first");
+    PubSubDelivery delivery = take();
+
+    assertThatThrownBy(() -> delivery.acknowledgeWithin(-1).await(TIMEOUT)).isInstanceOf(
+        IllegalArgumentException.class).hasMessageContaining("'deadline'");
   }
 
   @Test
@@ -108,10 +141,9 @@ class PubSubClientTest extends VertxTest {
     subscribe(broker, quickSubscription().setAcknowledgeDeadline(60_000));
     publish(broker, "first");
     PubSubDelivery delivery = take();
-    delivery.acknowledge(AcknowledgeAction.ACCEPT).await(TIMEOUT);
+    delivery.acknowledge().await(TIMEOUT);
 
-    assertFails(() -> delivery.acknowledge(AcknowledgeAction.ACCEPT).await(TIMEOUT), GrpcStatus.FAILED_PRECONDITION,
-        "is not leased");
+    assertFails(() -> delivery.acknowledge().await(TIMEOUT), GrpcStatus.FAILED_PRECONDITION, "is not leased");
   }
 
   @Test
@@ -177,7 +209,7 @@ class PubSubClientTest extends VertxTest {
     PubSubBroker broker = start(SQLITE);
     subscribe(broker, quickSubscription());
     publish(broker, "before");
-    take().acknowledge(AcknowledgeAction.ACCEPT).await(TIMEOUT);
+    take().acknowledge().await(TIMEOUT);
 
     restart();
     publish(broker, "after");

@@ -7,9 +7,6 @@ import io.vertx.core.Future;
 import java.time.Instant;
 import java.util.Map;
 
-/**
- * One event that waits for one {@link MemorySubscription}: due at a time, or leased until a deadline.
- */
 final class MemoryDelivery implements PendingDelivery {
 
   private final MemorySubscription subscription;
@@ -24,9 +21,6 @@ final class MemoryDelivery implements PendingDelivery {
     this.dueTime = dueTime;
   }
 
-  /**
-   * @return the event
-   */
   Event getEvent() {
     return event;
   }
@@ -36,26 +30,14 @@ final class MemoryDelivery implements PendingDelivery {
     return attempt;
   }
 
-  /**
-   * @return when the delivery is due, or the deadline of its lease while it is leased
-   */
   Instant getDueTime() {
     return dueTime;
   }
 
-  /**
-   * @return the id of its lease, or {@code null} when it is not leased
-   */
   String getLeaseId() {
     return leaseId;
   }
 
-  /**
-   * Leases the delivery, as one more send.
-   *
-   * @param id the id of the lease
-   * @param deadline when the lease ends
-   */
   void lease(String id, Instant deadline) {
     leaseId = id;
     dueTime = deadline;
@@ -65,6 +47,12 @@ final class MemoryDelivery implements PendingDelivery {
   @Override
   public Future<Void> forget() {
     subscription.remove(this);
+    return Future.succeededFuture();
+  }
+
+  @Override
+  public Future<Void> changeDeadline(Instant deadline) {
+    dueTime = deadline;
     return Future.succeededFuture();
   }
 

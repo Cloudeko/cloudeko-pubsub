@@ -14,10 +14,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * A topic of a {@link SqlBroker}, which keeps an event as one row of {@code pubsub_events} and one row of
- * {@code pubsub_deliveries} for each subscription of the topic.
- */
 final class SqlTopic {
 
   private final SqlBroker broker;
@@ -29,10 +25,7 @@ final class SqlTopic {
   }
 
   /**
-   * Keeps an event for each subscription of the topic, due at once. Run it in a transaction.
-   *
-   * @param event the event
-   * @return done once the tables hold the event, or nothing when the topic has no subscription
+   * Inserts an event and one delivery for each of the topic's subscriptions. Call it in a transaction.
    */
   Future<Void> publish(Event event) {
     Table<SubscriptionRow> subscriptions = broker.getSubscriptions();

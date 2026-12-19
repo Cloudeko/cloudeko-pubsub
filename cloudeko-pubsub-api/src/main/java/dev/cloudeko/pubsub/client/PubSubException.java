@@ -4,8 +4,8 @@ import io.vertx.core.VertxException;
 import io.vertx.grpc.common.GrpcStatus;
 
 /**
- * A call that the service failed: the gRPC status and the message that the service sent. A failure that is not the
- * service's, such as a service that does not run, is the one Vert.x gives.
+ * A call that the service failed, with its gRPC status and message. A failure outside the service, such as a service
+ * that does not run, comes as Vert.x gives it.
  */
 public final class PubSubException extends VertxException {
 
@@ -17,9 +17,7 @@ public final class PubSubException extends VertxException {
   }
 
   /**
-   * Returns the status of the call, such as {@link GrpcStatus#NOT_FOUND}.
-   *
-   * @return the status
+   * @return the call's status, such as {@link GrpcStatus#NOT_FOUND}
    */
   public GrpcStatus getStatus() {
     return status;

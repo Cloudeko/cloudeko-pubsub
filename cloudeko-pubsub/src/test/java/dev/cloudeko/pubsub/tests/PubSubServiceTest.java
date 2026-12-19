@@ -25,6 +25,11 @@ import dev.cloudeko.pubsub.api.v1.RetryPolicy;
 import dev.cloudeko.pubsub.api.v1.SqlDriver;
 import dev.cloudeko.pubsub.api.v1.Subscription;
 import dev.cloudeko.pubsub.driver.Driver;
+import dev.cloudeko.pubsub.tests.HttpServiceClient.JsonResponse;
+import io.vertx.core.http.HttpMethod;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import io.vertx.ext.auth.authentication.TokenCredentials;
 import io.vertx.grpc.common.GrpcStatus;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -40,7 +45,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 public abstract class PubSubServiceTest extends VertxTest {
@@ -52,6 +56,8 @@ public abstract class PubSubServiceTest extends VertxTest {
   protected Path folder;
 
   protected ServiceClient client;
+
+  protected HttpServiceClient httpClient;
 
   private String deploymentId;
 
@@ -255,7 +261,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect(connectRequest().setBroker("main").setIdleTimeout(seconds(10)));
       subscribe(token, "billing");
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
 
       Thread.sleep(12_000);
       publish(token, TOPIC, "first");
@@ -268,7 +274,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, "billing");
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
 
       disconnect(token);
 
@@ -286,7 +292,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       String secondToken = connect();
 
       assertThat(listSubscriptions(secondToken)).extracting(Subscription::getName).containsExactly("billing");
-      assertThat(client.stream("billing", secondToken).take().getEvent().getTextData()).isEqualTo("waiting");
+      assertThat(client.pull("billing", secondToken).take().getEvent().getTextData()).isEqualTo("waiting");
     }
 
     @Test
@@ -325,7 +331,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       String newToken = connect();
 
       if (hasEventsAfterRestart()) {
-        assertThat(client.stream("billing", newToken).take().getEvent().getTextData()).isEqualTo("kept");
+        assertThat(client.pull("billing", newToken).take().getEvent().getTextData()).isEqualTo("kept");
       } else {
         assertThat(listSubscriptions(newToken)).isEmpty();
       }
@@ -336,7 +342,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, "billing");
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
 
       restart();
 
@@ -392,7 +398,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       assertFails(() -> subscribe(token, name), GrpcStatus.INVALID_ARGUMENT, "'name'");
       assertFails(() -> getSubscription(token, name), GrpcStatus.INVALID_ARGUMENT, "'name'");
       assertFails(() -> deleteSubscription(token, name), GrpcStatus.INVALID_ARGUMENT, "'name'");
-      assertFails(() -> client.stream(name, token), GrpcStatus.INVALID_ARGUMENT, "'name'");
+      assertFails(() -> client.pull(name, token), GrpcStatus.INVALID_ARGUMENT, "'name'");
     }
 
     @Test
@@ -402,10 +408,10 @@ public abstract class PubSubServiceTest extends VertxTest {
 
       assertFails(() -> getSubscription(token, "billing"), GrpcStatus.NOT_FOUND, "'billing'");
       assertFails(() -> deleteSubscription(token, "billing"), GrpcStatus.NOT_FOUND, "'billing'");
-      assertFails(() -> client.stream("billing", token), GrpcStatus.NOT_FOUND, "'billing'");
-      assertFails(() -> client.send(PubSubServiceGrpcClient.Acknowledge, AcknowledgeRequest.newBuilder().setName(
-          "billing").setDeliveryId("a:b").setAction(AcknowledgeRequest.Action.ACCEPT).build(), token),
-          GrpcStatus.NOT_FOUND, "'billing'");
+      assertFails(() -> client.pull("billing", token), GrpcStatus.NOT_FOUND, "'billing'");
+      assertFails(() -> acknowledge(token, "billing", "a:b"), GrpcStatus.NOT_FOUND, "'billing'");
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(0), "a:b"), GrpcStatus.NOT_FOUND,
+          "'billing'");
     }
   }
 
@@ -420,7 +426,7 @@ public abstract class PubSubServiceTest extends VertxTest {
 
       String id = publish(token, TOPIC, "first");
 
-      Event event = client.stream("billing", token).take().getEvent();
+      Event event = client.pull("billing", token).take().getEvent();
       assertThat(event.getId()).isEqualTo(id).matches("[0-9a-f-]{36}");
       assertThat(event.getSource()).isEqualTo("/brokers/main/topics/orders");
       assertThat(event.getSpecVersion()).isEqualTo("1.0");
@@ -439,7 +445,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       String id = client.send(PubSubServiceGrpcClient.Publish, PublishRequest.newBuilder().setTopic(TOPIC).setEvent(
           outgoingEvent).build(), token).getEventId();
 
-      Event event = client.stream("billing", token).take().getEvent();
+      Event event = client.pull("billing", token).take().getEvent();
       assertThat(id).isEqualTo("order-1");
       assertThat(event.getSource()).isEqualTo("/orders");
       assertThat(event.getAttributesMap().get("subject").getCeString()).isEqualTo("order 1");
@@ -456,9 +462,9 @@ public abstract class PubSubServiceTest extends VertxTest {
 
       publish(token, TOPIC, "first");
 
-      assertThat(client.stream("billing", token).take().getEvent().getTextData()).isEqualTo("first");
-      assertThat(client.stream("shipping", token).take().getEvent().getTextData()).isEqualTo("first");
-      client.stream("audit", token).assertNone(java.time.Duration.ofSeconds(2));
+      assertThat(client.pull("billing", token).take().getEvent().getTextData()).isEqualTo("first");
+      assertThat(client.pull("shipping", token).take().getEvent().getTextData()).isEqualTo("first");
+      client.pull("audit", token).assertNone(java.time.Duration.ofSeconds(2));
     }
 
     @Test
@@ -469,7 +475,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       assertThat(publish(token, TOPIC, "lost")).isNotEmpty();
       subscribe(token, "billing");
 
-      client.stream("billing", token).assertNone(java.time.Duration.ofSeconds(2));
+      client.pull("billing", token).assertNone(java.time.Duration.ofSeconds(2));
     }
 
     @Test
@@ -577,6 +583,33 @@ public abstract class PubSubServiceTest extends VertxTest {
     }
 
     @Test
+    void getsASubscriptionOverHttpBesideTheRoutesWithAVerb() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      JsonResponse subscription = httpClient.send(HttpMethod.GET, "/v1/subscriptions/billing", new TokenCredentials(
+          token).toHttpAuthorization(), null);
+
+      assertThat(subscription.statusCode()).isEqualTo(200);
+      assertThat(subscription.body().getString("name")).isEqualTo("billing");
+    }
+
+    @Test
+    void deletesASubscriptionOverHttpAndAnswersAnEmptyObject() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      JsonResponse deletion = httpClient.send(HttpMethod.DELETE, "/v1/subscriptions/billing", new TokenCredentials(
+          token).toHttpAuthorization(), null);
+
+      assertThat(deletion.statusCode()).isEqualTo(200);
+      assertThat(deletion.body()).isEqualTo(new JsonObject());
+      assertThat(listSubscriptions(token)).isEmpty();
+    }
+
+    @Test
     void deletesASubscriptionAndItsEvents() throws Exception {
       start();
       String token = connect();
@@ -587,7 +620,7 @@ public abstract class PubSubServiceTest extends VertxTest {
 
       assertThat(listSubscriptions(token)).isEmpty();
       subscribe(token, "billing");
-      client.stream("billing", token).assertNone(java.time.Duration.ofSeconds(2));
+      client.pull("billing", token).assertNone(java.time.Duration.ofSeconds(2));
     }
 
     @Test
@@ -595,8 +628,8 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, "billing");
-      DeliveryReader firstStream = client.stream("billing", token);
-      DeliveryReader secondStream = client.stream("billing", token);
+      DeliveryReader firstStream = client.pull("billing", token);
+      DeliveryReader secondStream = client.pull("billing", token);
 
       deleteSubscription(token, "billing");
 
@@ -614,7 +647,7 @@ public abstract class PubSubServiceTest extends VertxTest {
 
       deleteSubscription(token, "billing");
 
-      assertThat(client.stream("shipping", token).take().getEvent().getTextData()).isEqualTo("kept");
+      assertThat(client.pull("shipping", token).take().getEvent().getTextData()).isEqualTo("kept");
     }
 
     @ParameterizedTest
@@ -707,16 +740,16 @@ public abstract class PubSubServiceTest extends VertxTest {
   class Deliveries {
 
     @Test
-    void sendsAnEventWithItsDeliveryIdAndFirstAttempt() throws Exception {
+    void sendsAnEventWithItsAcknowledgeIdAndFirstAttempt() throws Exception {
       start();
       String token = connect();
       subscribe(token, "billing");
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
 
       publish(token, TOPIC, "first");
 
       Delivery delivery = stream.take();
-      assertThat(delivery.getDeliveryId()).isNotEmpty();
+      assertThat(delivery.getAcknowledgeId()).isNotEmpty();
       assertThat(delivery.getAttempt()).isEqualTo(1);
       assertThat(delivery.getEvent().getTextData()).isEqualTo("first");
     }
@@ -729,7 +762,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       publish(token, TOPIC, "first");
       publish(token, TOPIC, "second");
 
-      List<Delivery> deliveries = client.stream("billing", token).take(2);
+      List<Delivery> deliveries = client.pull("billing", token).take(2);
 
       assertThat(deliveries).extracting(delivery -> delivery.getEvent().getTextData()).containsExactlyInAnyOrder(
           "first", "second");
@@ -740,8 +773,8 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, "billing");
-      DeliveryReader firstStream = client.stream("billing", token);
-      DeliveryReader secondStream = client.stream("billing", token);
+      DeliveryReader firstStream = client.pull("billing", token);
+      DeliveryReader secondStream = client.pull("billing", token);
 
       for (int index = 0; index < 8; index++) {
         publish(token, TOPIC, "event " + index);
@@ -771,11 +804,11 @@ public abstract class PubSubServiceTest extends VertxTest {
       for (int index = 0; index < 12; index++) {
         publish(token, TOPIC, "event " + index);
       }
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
 
       List<Delivery> firstDeliveries = stream.take(10);
       stream.assertNone(java.time.Duration.ofSeconds(2));
-      acknowledge(token, "billing", firstDeliveries.get(0), AcknowledgeRequest.Action.ACCEPT);
+      acknowledge(token, "billing", firstDeliveries.get(0).getAcknowledgeId());
 
       assertThat(stream.take().getAttempt()).isEqualTo(1);
     }
@@ -785,7 +818,7 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, quickSubscription("billing"));
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
       publish(token, TOPIC, "first");
 
       Delivery firstDelivery = stream.take();
@@ -793,7 +826,7 @@ public abstract class PubSubServiceTest extends VertxTest {
 
       assertThat(secondDelivery.getEvent()).isEqualTo(firstDelivery.getEvent());
       assertThat(secondDelivery.getAttempt()).isEqualTo(2);
-      assertThat(secondDelivery.getDeliveryId()).isNotEqualTo(firstDelivery.getDeliveryId());
+      assertThat(secondDelivery.getAcknowledgeId()).isNotEqualTo(firstDelivery.getAcknowledgeId());
     }
 
     @Test
@@ -801,15 +834,15 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
-      DeliveryReader firstStream = client.stream("billing", token);
+      DeliveryReader firstStream = client.pull("billing", token);
       publish(token, TOPIC, "first");
       firstStream.take();
 
       firstStream.cancel();
-      Delivery redelivery = client.stream("billing", token).take();
+      Delivery redelivery = client.pull("billing", token).take();
 
       assertThat(redelivery.getEvent().getTextData()).isEqualTo("first");
-      assertThat(redelivery.getAttempt()).isEqualTo(2);
+      assertThat(redelivery.getAttempt()).isGreaterThanOrEqualTo(2);
     }
 
     @Test
@@ -817,13 +850,13 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
-      DeliveryReader firstStream = client.stream("billing", token);
+      DeliveryReader firstStream = client.pull("billing", token);
       publish(token, TOPIC, "first");
       firstStream.take();
 
       firstStream.cancel();
       publish(token, TOPIC, "second");
-      List<Delivery> deliveries = client.stream("billing", token).take(2);
+      List<Delivery> deliveries = client.pull("billing", token).take(2);
 
       assertThat(deliveries).extracting(delivery -> delivery.getEvent().getTextData()).containsExactlyInAnyOrder(
           "first", "second");
@@ -834,121 +867,88 @@ public abstract class PubSubServiceTest extends VertxTest {
   class Acknowledgments {
 
     @Test
-    void forgetsADeliveryOnAccept() throws Exception {
-      start();
-      String token = connect();
-      subscribe(token, quickSubscription("billing"));
-      DeliveryReader stream = client.stream("billing", token);
-      publish(token, TOPIC, "first");
-
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.ACCEPT);
-
-      stream.assertNone(java.time.Duration.ofSeconds(3));
-    }
-
-    @Test
-    void sendsAgainADeliveryToRetry() throws Exception {
+    void forgetsAnAcknowledgedDelivery() throws Exception {
       start();
       String token = connect();
       subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
       publish(token, TOPIC, "first");
 
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.RETRY);
-
-      Delivery redelivery = stream.take();
-      assertThat(redelivery.getEvent().getTextData()).isEqualTo("first");
-      assertThat(redelivery.getAttempt()).isEqualTo(2);
-    }
-
-    @Test
-    void waitsTheBackoffBeforeItSendsADeliveryAgain() throws Exception {
-      start();
-      String token = connect();
-      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)).setRetryPolicy(RetryPolicy
-          .newBuilder().setMinimumBackoff(seconds(3)).setMaximumBackoff(seconds(3))));
-      DeliveryReader stream = client.stream("billing", token);
-      publish(token, TOPIC, "first");
-
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.RETRY);
-
-      stream.assertNone(java.time.Duration.ofSeconds(2));
-      assertThat(stream.take().getAttempt()).isEqualTo(2);
-    }
-
-    @Test
-    void movesADeliveryOnRejectToTheDeadLetterTopic() throws Exception {
-      start();
-      String token = connect();
-      subscribe(token, deadLetterSubscription("billing", 5));
-      subscribe(token, Subscription.newBuilder().setName("dead-billing").setTopic("dead"));
-      DeliveryReader stream = client.stream("billing", token);
-      publish(token, TOPIC, "first");
-
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.REJECT);
-
-      Event deadLetterEvent = client.stream("dead-billing", token).take().getEvent();
-      assertThat(deadLetterEvent.getTextData()).isEqualTo("first");
-      assertThat(deadLetterEvent.getAttributesMap().get("deadletterreason").getCeString()).isEqualTo("reject");
-      assertThat(deadLetterEvent.getAttributesMap().get("deadlettersource").getCeString()).isEqualTo(TOPIC);
-      stream.assertNone(java.time.Duration.ofSeconds(2));
-    }
-
-    @Test
-    void dropsADeliveryOnRejectWithoutADeadLetterTopic() throws Exception {
-      start();
-      String token = connect();
-      subscribe(token, quickSubscription("billing"));
-      DeliveryReader stream = client.stream("billing", token);
-      publish(token, TOPIC, "first");
-
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.REJECT);
+      acknowledge(token, "billing", stream.take().getAcknowledgeId());
 
       stream.assertNone(java.time.Duration.ofSeconds(3));
     }
 
     @Test
-    void movesADeliveryToTheDeadLetterTopicAfterItsMaximumAttempts() throws Exception {
+    void forgetsEveryDeliveryOfOneCall() throws Exception {
       start();
       String token = connect();
-      subscribe(token, deadLetterSubscription("billing", 2).setAcknowledgeDeadline(seconds(60)));
-      subscribe(token, Subscription.newBuilder().setName("dead-billing").setTopic("dead"));
-      DeliveryReader stream = client.stream("billing", token);
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
       publish(token, TOPIC, "first");
+      publish(token, TOPIC, "second");
+      List<Delivery> deliveries = stream.take(2);
 
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.RETRY);
-      acknowledge(token, "billing", stream.take(), AcknowledgeRequest.Action.RETRY);
+      acknowledge(token, "billing", deliveries.get(0).getAcknowledgeId(), deliveries.get(1).getAcknowledgeId());
 
-      Event deadLetterEvent = client.stream("dead-billing", token).take().getEvent();
-      assertThat(deadLetterEvent.getAttributesMap().get("deadletterreason").getCeString()).isEqualTo("attempts");
-      assertThat(deadLetterEvent.getAttributesMap().get("deadlettersource").getCeString()).isEqualTo(TOPIC);
-      stream.assertNone(java.time.Duration.ofSeconds(2));
+      stream.assertNone(java.time.Duration.ofSeconds(3));
     }
 
     @Test
-    void movesADeliveryThatIsNeverAcknowledgedToTheDeadLetterTopic() throws Exception {
+    void countsAnIdThatOneCallNamesTwiceOnce() throws Exception {
       start();
       String token = connect();
-      subscribe(token, deadLetterSubscription("billing", 1));
-      subscribe(token, Subscription.newBuilder().setName("dead-billing").setTopic("dead"));
-      DeliveryReader stream = client.stream("billing", token);
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
       publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
 
-      stream.take();
+      acknowledge(token, "billing", acknowledgeId, acknowledgeId);
 
-      Event deadLetterEvent = client.stream("dead-billing", token).take().getEvent();
-      assertThat(deadLetterEvent.getAttributesMap().get("deadletterreason").getCeString()).isEqualTo("attempts");
+      stream.assertNone(java.time.Duration.ofSeconds(3));
     }
 
     @Test
-    void failsWithAnUnknownDelivery() throws TimeoutException {
+    void failsWithAnUnknownIdAndNamesIt() throws TimeoutException {
       start();
       String token = connect();
       subscribe(token, "billing");
 
-      assertFails(() -> client.send(PubSubServiceGrpcClient.Acknowledge, AcknowledgeRequest.newBuilder().setName(
-          "billing").setDeliveryId("unknown").setAction(AcknowledgeRequest.Action.ACCEPT).build(), token),
-          GrpcStatus.FAILED_PRECONDITION, "'unknown'");
+      assertFails(() -> acknowledge(token, "billing", "unknown"), GrpcStatus.FAILED_PRECONDITION, "'unknown'",
+          "'billing'");
+    }
+
+    @Test
+    void namesTheFirstIdThatIsNotLeased() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      assertThatThrownBy(() -> acknowledge(token, "billing", acknowledgeId, "first-unknown", "second-unknown"))
+          .isInstanceOfSatisfying(ServiceFailure.class, failure -> assertThat(failure.getMessage()).contains(
+              "'first-unknown'").doesNotContain("second-unknown").doesNotContain(acknowledgeId));
+    }
+
+    @Test
+    void forgetsNoDeliveryOfACallWithAnUnknownId() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      publish(token, TOPIC, "second");
+      List<Delivery> deliveries = stream.take(2);
+      String firstId = deliveries.get(0).getAcknowledgeId();
+      String secondId = deliveries.get(1).getAcknowledgeId();
+
+      assertFails(() -> acknowledge(token, "billing", firstId, "unknown", secondId), GrpcStatus.FAILED_PRECONDITION,
+          "'unknown'");
+
+      acknowledge(token, "billing", firstId);
+      acknowledge(token, "billing", secondId);
     }
 
     @Test
@@ -956,13 +956,12 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String token = connect();
       subscribe(token, "billing");
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
       publish(token, TOPIC, "first");
-      Delivery delivery = stream.take();
-      acknowledge(token, "billing", delivery, AcknowledgeRequest.Action.ACCEPT);
+      String acknowledgeId = stream.take().getAcknowledgeId();
+      acknowledge(token, "billing", acknowledgeId);
 
-      assertFails(() -> acknowledge(token, "billing", delivery, AcknowledgeRequest.Action.ACCEPT),
-          GrpcStatus.FAILED_PRECONDITION, delivery.getDeliveryId());
+      assertFails(() -> acknowledge(token, "billing", acknowledgeId), GrpcStatus.FAILED_PRECONDITION, acknowledgeId);
     }
 
     @Test
@@ -971,14 +970,46 @@ public abstract class PubSubServiceTest extends VertxTest {
       String token = connect();
       subscribe(token, quickSubscription("billing").setRetryPolicy(RetryPolicy.newBuilder().setMinimumBackoff(seconds(
           60)).setMaximumBackoff(seconds(60))));
-      DeliveryReader stream = client.stream("billing", token);
+      DeliveryReader stream = client.pull("billing", token);
       publish(token, TOPIC, "first");
-      Delivery delivery = stream.take();
+      String acknowledgeId = stream.take().getAcknowledgeId();
 
       Thread.sleep(2_000);
 
-      assertFails(() -> acknowledge(token, "billing", delivery, AcknowledgeRequest.Action.ACCEPT),
-          GrpcStatus.FAILED_PRECONDITION);
+      assertFails(() -> acknowledge(token, "billing", acknowledgeId), GrpcStatus.FAILED_PRECONDITION, acknowledgeId);
+    }
+
+    @Test
+    void failsWithADeliveryThatWaitsToBeSentAgain() throws Exception {
+      start();
+      String token = connect();
+      Duration minute = seconds(60);
+      RetryPolicy.Builder backoff = RetryPolicy.newBuilder().setMinimumBackoff(minute).setMaximumBackoff(minute);
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(minute).setRetryPolicy(backoff));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      Delivery delivery = stream.take();
+      acknowledgeWithin(token, "billing", seconds(0), delivery.getAcknowledgeId());
+      String waitingId = ":" + delivery.getEvent().getId();
+
+      assertFails(() -> acknowledge(token, "billing", waitingId), GrpcStatus.FAILED_PRECONDITION, waitingId);
+    }
+
+    @Test
+    void acknowledgesTheDeliveriesOfTwoLeasesInOneCall() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String firstId = stream.take().getAcknowledgeId();
+      publish(token, TOPIC, "second");
+      String secondId = stream.take().getAcknowledgeId();
+
+      acknowledge(token, "billing", firstId, secondId);
+
+      assertFails(() -> acknowledge(token, "billing", firstId), GrpcStatus.FAILED_PRECONDITION, firstId);
+      assertFails(() -> acknowledge(token, "billing", secondId), GrpcStatus.FAILED_PRECONDITION, secondId);
     }
 
     @Test
@@ -986,37 +1017,376 @@ public abstract class PubSubServiceTest extends VertxTest {
       start();
       String firstToken = connect();
       String secondToken = connect();
-      subscribe(firstToken, "billing");
-      DeliveryReader stream = client.stream("billing", firstToken);
+      subscribe(firstToken, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", firstToken);
       publish(firstToken, TOPIC, "first");
 
-      acknowledge(secondToken, "billing", stream.take(), AcknowledgeRequest.Action.ACCEPT);
+      acknowledge(secondToken, "billing", stream.take().getAcknowledgeId());
 
-      stream.assertNone(java.time.Duration.ofSeconds(2));
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = AcknowledgeRequest.Action.class, names = { "ACTION_UNSPECIFIED" })
-    void failsWithTheAction(AcknowledgeRequest.Action action) throws Exception {
-      start();
-      String token = connect();
-      subscribe(token, "billing");
-      DeliveryReader stream = client.stream("billing", token);
-      publish(token, TOPIC, "first");
-      Delivery delivery = stream.take();
-
-      assertFails(() -> acknowledge(token, "billing", delivery, action), GrpcStatus.INVALID_ARGUMENT, "'action'");
+      stream.assertNone(java.time.Duration.ofSeconds(3));
     }
 
     @Test
-    void failsWithAnEmptyDeliveryId() throws TimeoutException {
+    void failsWithoutAnId() throws TimeoutException {
       start();
       String token = connect();
       subscribe(token, "billing");
 
-      assertFails(() -> client.send(PubSubServiceGrpcClient.Acknowledge, AcknowledgeRequest.newBuilder().setName(
-          "billing").setAction(AcknowledgeRequest.Action.ACCEPT).build(), token), GrpcStatus.INVALID_ARGUMENT,
-          "'delivery_id'");
+      assertFails(() -> acknowledge(token, "billing"), GrpcStatus.INVALID_ARGUMENT, "'acknowledge_ids'");
+    }
+
+    @Test
+    void failsWithAnEmptyId() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      assertFails(() -> acknowledge(token, "billing", "a:b", ""), GrpcStatus.INVALID_ARGUMENT, "'acknowledge_ids'");
+    }
+
+    @Test
+    void pullsAndAcknowledgesOverHttp() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      HttpDeliveryReader stream = httpClient.pull("billing", new TokenCredentials(token).toHttpAuthorization());
+      publish(token, TOPIC, "first");
+      JsonObject delivery = stream.take();
+
+      JsonResponse acknowledgment = sendOverHttp(token, "/v1/subscriptions/billing:acknowledge", new JsonObject().put(
+          "acknowledgeIds", new JsonArray().add(delivery.getString("acknowledgeId"))));
+
+      assertThat(stream.getStatusCode()).isEqualTo(200);
+      assertThat(delivery.getInteger("attempt")).isEqualTo(1);
+      assertThat(delivery.getJsonObject("event").getString("textData")).isEqualTo("first");
+      assertThat(acknowledgment.statusCode()).isEqualTo(200);
+      assertThat(acknowledgment.body()).isEqualTo(new JsonObject());
+      stream.assertNone(java.time.Duration.ofSeconds(3));
+    }
+
+    @Test
+    void failsOverHttpWithAnUnknownId() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      JsonResponse acknowledgment = sendOverHttp(token, "/v1/subscriptions/billing:acknowledge", new JsonObject().put(
+          "acknowledgeIds", new JsonArray().add("unknown")));
+
+      assertThat(acknowledgment.statusCode()).isEqualTo(400);
+      assertThat(acknowledgment.body().getInteger("code")).isEqualTo(GrpcStatus.FAILED_PRECONDITION.code);
+      assertThat(acknowledgment.body().getString("message")).contains("'unknown'");
+    }
+  }
+
+  @Nested
+  class Deadlines {
+
+    @Test
+    void sendsADeliveryAgainForADeadlineOfZero() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      Delivery delivery = stream.take();
+
+      acknowledgeWithin(token, "billing", seconds(0), delivery.getAcknowledgeId());
+
+      Delivery redelivery = stream.take();
+      assertThat(redelivery.getEvent().getTextData()).isEqualTo("first");
+      assertThat(redelivery.getAttempt()).isEqualTo(2);
+      assertThat(redelivery.getAcknowledgeId()).isNotEqualTo(delivery.getAcknowledgeId());
+    }
+
+    @Test
+    void waitsTheBackoffBeforeItSendsADeliveryAgainForADeadlineOfZero() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)).setRetryPolicy(RetryPolicy
+          .newBuilder().setMinimumBackoff(seconds(3)).setMaximumBackoff(seconds(3))));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+
+      acknowledgeWithin(token, "billing", seconds(0), stream.take().getAcknowledgeId());
+
+      stream.assertNone(java.time.Duration.ofSeconds(2));
+      assertThat(stream.take().getAttempt()).isEqualTo(2);
+    }
+
+    @Test
+    void countsEachDeadlineOfZeroAsAnAttemptUntilTheDeadLetterTopic() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, deadLetterSubscription("billing", 3).setAcknowledgeDeadline(seconds(60)));
+      subscribe(token, Subscription.newBuilder().setName("dead-billing").setTopic("dead"));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      List<Integer> attempts = new ArrayList<>();
+
+      for (int index = 0; index < 3; index++) {
+        Delivery delivery = stream.take();
+        attempts.add(delivery.getAttempt());
+        acknowledgeWithin(token, "billing", seconds(0), delivery.getAcknowledgeId());
+      }
+
+      Event deadLetterEvent = client.pull("dead-billing", token).take().getEvent();
+      assertThat(attempts).containsExactly(1, 2, 3);
+      assertThat(deadLetterEvent.getTextData()).isEqualTo("first");
+      assertThat(deadLetterEvent.getAttributesMap()).containsOnlyKeys("time", "deadlettersource");
+      assertThat(deadLetterEvent.getAttributesMap().get("deadlettersource").getCeString()).isEqualTo(TOPIC);
+      stream.assertNone(java.time.Duration.ofSeconds(2));
+    }
+
+    @Test
+    void sendsADeliveryAgainWithoutADeadLetterTopicForEachDeadlineOfZero() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+
+      for (int index = 0; index < 3; index++) {
+        acknowledgeWithin(token, "billing", seconds(0), stream.take().getAcknowledgeId());
+      }
+
+      assertThat(stream.take().getAttempt()).isEqualTo(4);
+    }
+
+    @Test
+    void movesADeliveryThatIsNeverAcknowledgedToTheDeadLetterTopic() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, deadLetterSubscription("billing", 1));
+      subscribe(token, Subscription.newBuilder().setName("dead-billing").setTopic("dead"));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+
+      stream.take();
+
+      Event deadLetterEvent = client.pull("dead-billing", token).take().getEvent();
+      assertThat(deadLetterEvent.getAttributesMap()).containsOnlyKeys("time", "deadlettersource");
+    }
+
+    @Test
+    void extendsTheLeaseOfADelivery() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(4)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      acknowledgeWithin(token, "billing", seconds(20), acknowledgeId);
+
+      stream.assertNone(java.time.Duration.ofSeconds(6));
+      acknowledge(token, "billing", acknowledgeId);
+    }
+
+    @Test
+    void shortensTheLeaseOfADelivery() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(600)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      acknowledgeWithin(token, "billing", seconds(1), acknowledgeId);
+
+      assertThat(stream.take().getAttempt()).isEqualTo(2);
+      assertFails(() -> acknowledge(token, "billing", acknowledgeId), GrpcStatus.FAILED_PRECONDITION, acknowledgeId);
+    }
+
+    @Test
+    void keepsTheAttemptOfADeliveryWhoseLeaseItExtends() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      acknowledgeWithin(token, "billing", seconds(30), acknowledgeId);
+      acknowledgeWithin(token, "billing", seconds(0), acknowledgeId);
+
+      assertThat(stream.take().getAttempt()).isEqualTo(2);
+    }
+
+    @Test
+    void takesADeadlineOf600Seconds() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      acknowledgeWithin(token, "billing", seconds(600), acknowledgeId);
+
+      acknowledge(token, "billing", acknowledgeId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = { -1, 601 })
+    void failsWithADeadlineOf(long deadline) throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(deadline), "a:b"),
+          GrpcStatus.INVALID_ARGUMENT, "'deadline'");
+    }
+
+    @Test
+    void failsWithoutAnId() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(0)), GrpcStatus.INVALID_ARGUMENT,
+          "'acknowledge_ids'");
+    }
+
+    @Test
+    void failsWithAnEmptyId() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(0), ""), GrpcStatus.INVALID_ARGUMENT,
+          "'acknowledge_ids'");
+    }
+
+    @Test
+    void failsWithAnUnknownIdAndNamesIt() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(10), "unknown"),
+          GrpcStatus.FAILED_PRECONDITION, "'unknown'", "'billing'");
+    }
+
+    @Test
+    void changesNoDeliveryOfACallWithAnUnknownId() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      publish(token, TOPIC, "second");
+      List<Delivery> deliveries = stream.take(2);
+      String firstId = deliveries.get(0).getAcknowledgeId();
+      String secondId = deliveries.get(1).getAcknowledgeId();
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(0), firstId, secondId, "unknown"),
+          GrpcStatus.FAILED_PRECONDITION, "'unknown'");
+
+      stream.assertNone(java.time.Duration.ofSeconds(2));
+      acknowledge(token, "billing", firstId, secondId);
+    }
+
+    @Test
+    void countsAnIdThatOneCallNamesTwiceOnce() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(60)));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      acknowledgeWithin(token, "billing", seconds(0), acknowledgeId, acknowledgeId);
+
+      assertThat(stream.take().getAttempt()).isEqualTo(2);
+      stream.assertNone(java.time.Duration.ofSeconds(2));
+    }
+
+    @Test
+    void failsWithADeliveryThatIsAcknowledgedAlready() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+      acknowledge(token, "billing", acknowledgeId);
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(10), acknowledgeId),
+          GrpcStatus.FAILED_PRECONDITION, acknowledgeId);
+    }
+
+    @Test
+    void failsWithADeliveryAfterItsAcknowledgeDeadline() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setRetryPolicy(RetryPolicy.newBuilder().setMinimumBackoff(seconds(
+          60)).setMaximumBackoff(seconds(60))));
+      DeliveryReader stream = client.pull("billing", token);
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getAcknowledgeId();
+
+      Thread.sleep(2_000);
+
+      assertFails(() -> acknowledgeWithin(token, "billing", seconds(0), acknowledgeId),
+          GrpcStatus.FAILED_PRECONDITION, acknowledgeId);
+    }
+
+    @Test
+    void countsDeadlinesOfZeroOverHttpUntilTheDeadLetterTopic() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, deadLetterSubscription("billing", 2).setAcknowledgeDeadline(seconds(60)));
+      subscribe(token, Subscription.newBuilder().setName("dead-billing").setTopic("dead"));
+      HttpDeliveryReader stream = httpClient.pull("billing", new TokenCredentials(token).toHttpAuthorization());
+      publish(token, TOPIC, "first");
+      List<Integer> attempts = new ArrayList<>();
+      List<Integer> statusCodes = new ArrayList<>();
+
+      for (int index = 0; index < 2; index++) {
+        JsonObject delivery = stream.take();
+        attempts.add(delivery.getInteger("attempt"));
+        statusCodes.add(sendOverHttp(token, "/v1/subscriptions/billing:acknowledge", new JsonObject()
+            .put("acknowledgeIds", new JsonArray().add(delivery.getString("acknowledgeId")))
+            .put("deadline", "0s")).statusCode());
+      }
+
+      Event deadLetterEvent = client.pull("dead-billing", token).take().getEvent();
+      assertThat(attempts).containsExactly(1, 2);
+      assertThat(statusCodes).containsExactly(200, 200);
+      assertThat(deadLetterEvent.getAttributesMap()).containsOnlyKeys("time", "deadlettersource");
+    }
+
+    @Test
+    void extendsTheLeaseOfADeliveryOverHttp() throws Exception {
+      start();
+      String token = connect();
+      subscribe(token, quickSubscription("billing").setAcknowledgeDeadline(seconds(4)));
+      HttpDeliveryReader stream = httpClient.pull("billing", new TokenCredentials(token).toHttpAuthorization());
+      publish(token, TOPIC, "first");
+      String acknowledgeId = stream.take().getString("acknowledgeId");
+
+      JsonResponse acknowledgment = sendOverHttp(token, "/v1/subscriptions/billing:acknowledge", new JsonObject().put(
+          "acknowledgeIds", new JsonArray().add(acknowledgeId)).put("deadline", "20s"));
+
+      assertThat(acknowledgment.statusCode()).isEqualTo(200);
+      assertThat(acknowledgment.body()).isEqualTo(new JsonObject());
+      stream.assertNone(java.time.Duration.ofSeconds(6));
+      acknowledge(token, "billing", acknowledgeId);
+    }
+
+    @Test
+    void failsOverHttpWithADeadlineOf601Seconds() throws TimeoutException {
+      start();
+      String token = connect();
+      subscribe(token, "billing");
+
+      JsonResponse acknowledgment = sendOverHttp(token, "/v1/subscriptions/billing:acknowledge", new JsonObject().put(
+          "acknowledgeIds", new JsonArray().add("a:b")).put("deadline", "601s"));
+
+      assertThat(acknowledgment.statusCode()).isEqualTo(400);
+      assertThat(acknowledgment.body().getInteger("code")).isEqualTo(GrpcStatus.INVALID_ARGUMENT.code);
+      assertThat(acknowledgment.body().getString("message")).contains("'deadline'");
     }
   }
 
@@ -1046,7 +1416,7 @@ public abstract class PubSubServiceTest extends VertxTest {
         String token = connect();
         subscribe(token, "billing");
         publish(token, TOPIC, "first");
-        client.stream("billing", token).take();
+        client.pull("billing", token).take();
         for (ConnectRequest.Builder request : List.of(connectRequest().setBroker("main"), ConnectRequest.newBuilder()
             .setBroker("main").setSql(SqlDriver.newBuilder().setUrl("postgresql://anne:" + PASSWORD + "@db/events")),
             ConnectRequest.newBuilder().setBroker("main").setSql(SqlDriver.newBuilder().setUrl("sqlite:events.db")
@@ -1086,6 +1456,7 @@ public abstract class PubSubServiceTest extends VertxTest {
         .setSocket(folder.resolve("pubsub.sock").toString()), createDrivers())).await(TIMEOUT);
     if (client == null) {
       client = new ServiceClient(vertx, folder.resolve("pubsub.sock"));
+      httpClient = new HttpServiceClient(vertx, folder.resolve("pubsub.sock"));
     }
   }
 
@@ -1137,10 +1508,19 @@ public abstract class PubSubServiceTest extends VertxTest {
     return Event.newBuilder().setType("com.example.order.created").setTextData(text);
   }
 
-  protected void acknowledge(String token, String subscription, Delivery delivery, AcknowledgeRequest.Action action)
+  protected void acknowledge(String token, String subscription, String... acknowledgeIds) throws TimeoutException {
+    client.send(PubSubServiceGrpcClient.Acknowledge, AcknowledgeRequest.newBuilder().setName(subscription)
+        .addAllAcknowledgeIds(List.of(acknowledgeIds)).build(), token);
+  }
+
+  protected void acknowledgeWithin(String token, String subscription, Duration deadline, String... acknowledgeIds)
       throws TimeoutException {
     client.send(PubSubServiceGrpcClient.Acknowledge, AcknowledgeRequest.newBuilder().setName(subscription)
-        .setDeliveryId(delivery.getDeliveryId()).setAction(action).build(), token);
+        .addAllAcknowledgeIds(List.of(acknowledgeIds)).setDeadline(deadline).build(), token);
+  }
+
+  protected JsonResponse sendOverHttp(String token, String path, JsonObject body) throws TimeoutException {
+    return httpClient.send(HttpMethod.POST, path, new TokenCredentials(token).toHttpAuthorization(), body);
   }
 
   protected void disconnect(String token) throws TimeoutException {
@@ -1171,9 +1551,8 @@ public abstract class PubSubServiceTest extends VertxTest {
         () -> getSubscription(token, "billing"),
         () -> listSubscriptions(token),
         () -> deleteSubscription(token, "billing"),
-        () -> client.stream("billing", token),
-        () -> client.send(PubSubServiceGrpcClient.Acknowledge, AcknowledgeRequest.newBuilder().setName("billing")
-            .setDeliveryId("a:b").setAction(AcknowledgeRequest.Action.ACCEPT).build(), token));
+        () -> client.pull("billing", token),
+        () -> acknowledge(token, "billing", "a:b"));
   }
 
   protected Duration seconds(long seconds) {

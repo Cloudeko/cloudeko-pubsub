@@ -42,6 +42,20 @@ public final class HttpServiceClient {
     return response.compose(this::read).await(TIMEOUT);
   }
 
+  public HttpDeliveryReader pull(String subscription, String authorization) throws TimeoutException {
+    RequestOptions options = new RequestOptions()
+        .setServer(address)
+        .setHost("localhost")
+        .setMethod(HttpMethod.GET)
+        .setURI("/v1/subscriptions/" + subscription + ":pull")
+        .putHeader(HttpHeaders.CONTENT_TYPE, "application/json")
+        .putHeader(HttpHeaders.ACCEPT, "application/x-ndjson")
+        .putHeader(HttpHeaders.AUTHORIZATION, authorization);
+    HttpClientRequest request = client.request(options).await(TIMEOUT);
+    HttpDeliveryReader reader = new HttpDeliveryReader();
+    return request.send().map(reader::read).await(TIMEOUT);
+  }
+
   private Future<JsonResponse> read(HttpClientResponse response) {
     return response.body().map(content -> new JsonResponse(response.statusCode(), content.length() == 0
         ? new JsonObject()

@@ -4,8 +4,8 @@ import io.vertx.codegen.annotations.VertxGen;
 import io.vertx.core.Future;
 
 /**
- * One send of an event to a subscription. Acknowledge it within the ack deadline of the subscription: after it, the
- * delivery counts as a retry.
+ * One send of an event to a subscription. When it is not acknowledged within the subscription's acknowledgment
+ * deadline, the service sends the event again.
  */
 @VertxGen
 public interface PubSubDelivery {
@@ -21,12 +21,21 @@ public interface PubSubDelivery {
   PubSubEvent getEvent();
 
   /**
-   * Acknowledges the delivery. It fails with a {@link PubSubException} {@code FAILED_PRECONDITION} when the delivery
-   * is acknowledged already or its ack deadline passed.
+   * Tells the service to forget the delivery. It fails with {@code FAILED_PRECONDITION} when the delivery is
+   * acknowledged already or its deadline passed.
    *
-   * @param action {@code ACCEPT} to forget it, {@code RETRY} to have it sent again after the backoff of the
-   * subscription, {@code REJECT} to move it to the dead letter topic
-   * @return done once the service applied the action
+   * @return done once the service forgot the delivery
    */
-  Future<Void> acknowledge(AcknowledgeAction action);
+  Future<Void> acknowledge();
+
+  /**
+   * Sets a new acknowledgment deadline, from now. A deadline of 0 sends the event again after the retry policy's wait,
+   * or moves it to the dead letter topic after the last attempt. It fails with {@code FAILED_PRECONDITION} when the
+   * delivery is acknowledged already or its deadline passed, with {@code INVALID_ARGUMENT} above 600 s, and with an
+   * {@link IllegalArgumentException} when the deadline is negative.
+   *
+   * @param deadline milliseconds from now, 0 to 600 000
+   * @return done once the service set the deadline
+   */
+  Future<Void> acknowledgeWithin(long deadline);
 }

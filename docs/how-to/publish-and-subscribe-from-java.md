@@ -12,7 +12,7 @@
    ```
    <!-- x-release-please-end -->
 
-2. Create a client on the socket of the service, and connect to a broker:
+2. Create a client on the service's socket, and connect to a broker:
 
    ```java
    PubSubClient client = PubSubClient.create(vertx, new PubSubClientOptions()
@@ -31,8 +31,8 @@
            .setName("billing")
            .setTopic("orders")))
        .onSuccess(subscription -> subscription.handler(delivery -> bill(delivery.getEvent())
-           .compose(_ -> delivery.acknowledge(AcknowledgeAction.ACCEPT))
-           .recover(_ -> delivery.acknowledge(AcknowledgeAction.RETRY))));
+           .compose(_ -> delivery.acknowledge())
+           .recover(_ -> delivery.acknowledgeWithin(0))));
    ```
 
 4. Publish an event:
@@ -47,8 +47,9 @@
 
 ## Check the result
 
-The handler gets the event, with the id that `publish` returned. An event that the handler does not accept is sent
-again after the backoff of the subscription.
+The handler gets the event, with the id that `publish` returned. An event that the handler does not acknowledge
+within the acknowledgment deadline, or that it gives a deadline of 0, is sent again after the subscription's
+backoff. A handler that needs longer calls `acknowledgeWithin` with the time it needs, up to 600 s.
 
 ## Connect again
 

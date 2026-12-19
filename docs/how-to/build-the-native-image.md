@@ -1,10 +1,10 @@
 # Build the native image
 
 The native binary builds with Mandrel 25, in the Mandrel builder image. The image has no Maven, so the command
-mounts the Maven and the `~/.m2` folder of your machine.
+mounts your machine's Maven and `~/.m2` folder.
 
 1. Install Docker, Java 25 and Maven 3.9 or later.
-2. In the folder of the project, run:
+2. In the project folder, run:
 
    ```sh
    maven="$(dirname "$(dirname "$(readlink -f "$(command -v mvn)")")")"
@@ -17,11 +17,11 @@ mounts the Maven and the `~/.m2` folder of your machine.
    The build reads `cloudeko-parent`, `cloudeko-data` and the libraries it needs from GitHub Packages, which needs a
    token to read. Add a server with the id `github` and a token that can read packages to your `~/.m2/settings.xml`.
 
-The binary is `cloudeko-pubsub-dist/target/cloudeko-pubsub`. It runs on Linux, on the architecture of your machine. The
+The binary is `cloudeko-pubsub-dist/target/cloudeko-pubsub`. It runs on Linux, on your machine's architecture. The
 build then runs the test `NativeBinaryIT`, which starts and stops the binary.
 
 A binary for macOS or Windows builds only on that system. With Mandrel 25 installed as the JDK, and on Windows the
-Microsoft C++ build tools that native-image needs, run in the folder of the project:
+Microsoft C++ build tools that native-image needs, run in the project folder:
 
 ```sh
 mvn -Pnative verify -pl cloudeko-pubsub-dist -am -DskipTests

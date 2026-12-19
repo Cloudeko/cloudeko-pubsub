@@ -5,9 +5,9 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Configuration for a subscription: its name and topic, required, and its delivery rules. A rule that is not set is
- * the one of the service: an ack deadline of 60 s, a retry after 10 s doubling to 600 s, and no dead letter topic.
- * The dead letter topic and the most attempts are set both or neither.
+ * A subscription's name and topic, both required, and its delivery rules. A rule that is not set takes the service's
+ * default: an acknowledgment deadline of 60 s, a retry after 10 s doubling to 600 s, and no dead letter topic. Set the
+ * dead letter topic and the maximum attempts together.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -40,15 +40,15 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return the name of the subscription, or {@code null} when it is not set
+   * @return the name, or {@code null} when it is not set
    */
   public String getName() {
     return name;
   }
 
   /**
-   * Set the name of the subscription: 1 to 255 letters, digits, {@code .}, {@code _}, {@code -} and {@code /},
-   * starting with a letter or a digit. It is required.
+   * Set the name: 1 to 255 letters, digits, {@code .}, {@code _}, {@code -} and {@code /}, starting with a letter or a
+   * digit.
    *
    * @param name the name
    * @return a reference to this, so the API can be used fluently
@@ -62,14 +62,14 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return the topic of the subscription, or {@code null} when it is not set
+   * @return the topic, or {@code null} when it is not set
    */
   public String getTopic() {
     return topic;
   }
 
   /**
-   * Set the topic whose events the subscription gets, from the time it is created. It is required.
+   * Set the topic. The subscription gets the events published from the time it is created.
    *
    * @param topic the topic
    * @return a reference to this, so the API can be used fluently
@@ -83,14 +83,14 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return how long a stream has to acknowledge a delivery, in milliseconds, or {@code 0} when it is not set
+   * @return the acknowledgment deadline in milliseconds, or {@code 0} when it is not set
    */
   public long getAcknowledgeDeadline() {
     return acknowledgeDeadline;
   }
 
   /**
-   * Set how long a stream has to acknowledge a delivery before it counts as a retry: 1 s to 600 s.
+   * Set how long a stream has to acknowledge a delivery before it is retried: 1 s to 600 s.
    *
    * @param acknowledgeDeadline the time in milliseconds
    * @return a reference to this, so the API can be used fluently
@@ -105,15 +105,15 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return the wait before the first retry, in milliseconds, or {@code -1} when it is not set
+   * @return the wait before the first retry in milliseconds, or {@code -1} when it is not set
    */
   public long getMinimumBackoff() {
     return minimumBackoff;
   }
 
   /**
-   * Set the wait before the first retry of a delivery: 0 s to 600 s. Each retry after it waits twice as long, up to
-   * the maximum backoff.
+   * Set the wait before a delivery's first retry: 0 s to 600 s. Each later retry waits twice as long, up to the maximum
+   * backoff.
    *
    * @param minimumBackoff the time in milliseconds
    * @return a reference to this, so the API can be used fluently
@@ -128,14 +128,14 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return the longest wait before a retry, in milliseconds, or {@code -1} when it is not set
+   * @return the longest wait before a retry in milliseconds, or {@code -1} when it is not set
    */
   public long getMaximumBackoff() {
     return maximumBackoff;
   }
 
   /**
-   * Set the longest wait before a retry of a delivery: 0 s to 600 s, and not shorter than the minimum backoff.
+   * Set the longest wait before a retry: 0 s to 600 s, and not shorter than the minimum backoff.
    *
    * @param maximumBackoff the time in milliseconds
    * @return a reference to this, so the API can be used fluently
@@ -157,9 +157,8 @@ public class SubscriptionOptions {
   }
 
   /**
-   * Set the topic that gets an event that a stream rejects, or that is sent the most attempts without being accepted.
-   * It must not be the topic of the subscription. When it is not set, a rejected event is dropped and an event is
-   * retried until it is accepted.
+   * Set the topic that gets an event after its last attempt without an acknowledgment. It is not the subscription's
+   * topic. Without it, an event is sent until it is acknowledged.
    *
    * @param deadLetterTopic the topic
    * @return a reference to this, so the API can be used fluently
@@ -173,14 +172,14 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return the most sends of an event before the dead letter topic, or {@code 0} when it is not set
+   * @return the sends before the dead letter topic, or {@code 0} when it is not set
    */
   public int getMaximumAttempts() {
     return maximumAttempts;
   }
 
   /**
-   * Set the most sends of an event before it moves to the dead letter topic: 1 to 100.
+   * Set how many times an event is sent before it moves to the dead letter topic: 1 to 100.
    *
    * @param maximumAttempts the number of sends
    * @return a reference to this, so the API can be used fluently
@@ -194,7 +193,7 @@ public class SubscriptionOptions {
   }
 
   /**
-   * @return a JSON representation of the options
+   * @return the options as JSON
    */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();

@@ -7,17 +7,16 @@ import io.vertx.core.Handler;
 import io.vertx.core.streams.ReadStream;
 
 /**
- * The events of a subscription, read from one stream, which starts when a handler is set and ends with
- * {@link #close()}. Two of them for one name share its events: each delivery goes to one of them. When the stream
- * ends because the connection ended or the service restarted, it connects again and opens a new stream, waiting 1 s,
- * then doubling up to 30 s, until it can. It ends with an exception when the subscription is deleted, or when the
- * service refuses the connection.
+ * A subscription's events, read from one stream that starts when a handler is set. Two of them with the same name share
+ * the events: each delivery goes to one. When the stream ends, because the connection ended or the service restarted,
+ * it opens a new one after 1 s, doubling up to 30 s. It ends with an exception when the subscription is deleted or the
+ * service refuses the call.
  */
 @VertxGen
 public interface PubSubSubscription extends ReadStream<PubSubDelivery> {
 
   /**
-   * Closes the stream. The deliveries that it did not acknowledge count as retries.
+   * Closes the stream. Its deliveries that wait for an acknowledgment are sent again.
    *
    * @return done once the stream is closed
    */

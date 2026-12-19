@@ -6,8 +6,8 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Configuration for a connection to a broker: its driver, and the URL and the credentials of its backend. The JSON of
- * the options never has the password, and neither has {@link #toString()}.
+ * A broker's driver, and its backend's URL and credentials. Neither the JSON nor {@link #toString()} shows the
+ * password.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -36,14 +36,14 @@ public class ConnectOptions {
   }
 
   /**
-   * @return the driver of the broker, or {@code null} when it is not set
+   * @return the driver, or {@code null} when it is not set
    */
   public BrokerDriver getDriver() {
     return driver;
   }
 
   /**
-   * Set the driver of the broker. It is required.
+   * Set the broker's driver. It is required.
    *
    * @param driver the driver
    * @return a reference to this, so the API can be used fluently
@@ -57,17 +57,16 @@ public class ConnectOptions {
   }
 
   /**
-   * @return the URL of the backend, or {@code null} when it is not set
+   * @return the database's URL, or {@code null} when it is not set
    */
   public String getUrl() {
     return url;
   }
 
   /**
-   * Set the URL of the database, such as {@code sqlite:events.db}, relative to the data folder of the service, or
-   * {@code postgresql://db.example.com:5432/events}, {@code mariadb://…} or {@code sqlserver://…}. It is required for
-   * {@link BrokerDriver#SQL}, and must not be set for {@link BrokerDriver#MEMORY}. It must not contain a user or a
-   * password.
+   * Set the database's URL: {@code sqlite:events.db} in the service's data folder, or
+   * {@code postgresql://db.example.com:5432/events}, {@code mariadb://…} or {@code sqlserver://…}, without a user or a
+   * password. {@link BrokerDriver#SQL} requires it, and {@link BrokerDriver#MEMORY} takes none.
    *
    * @param url the URL
    * @return a reference to this, so the API can be used fluently
@@ -81,15 +80,14 @@ public class ConnectOptions {
   }
 
   /**
-   * @return the user that logs in to the backend, or {@code null} when it is not set
+   * @return the database user, or {@code null} when it is not set
    */
   public String getUsername() {
     return username;
   }
 
   /**
-   * Set the user that logs in to the backend. A SQL server requires it. It must not be set for
-   * {@link BrokerDriver#MEMORY} and for a {@code sqlite:} URL.
+   * Set the database user. A database server requires it. {@link BrokerDriver#MEMORY} and {@code sqlite:} take none.
    *
    * @param username the user
    * @return a reference to this, so the API can be used fluently
@@ -103,7 +101,7 @@ public class ConnectOptions {
   }
 
   /**
-   * @return the password that logs in to the backend, or {@code null} when it is not set
+   * @return the user's password, or {@code null} when it is not set
    */
   @GenIgnore
   public String getPassword() {
@@ -111,8 +109,7 @@ public class ConnectOptions {
   }
 
   /**
-   * Set the password that logs in to the backend. It must not be set for {@link BrokerDriver#MEMORY} and for a
-   * {@code sqlite:} URL. The JSON of the options never has it.
+   * Set the user's password. {@link BrokerDriver#MEMORY} and {@code sqlite:} take none.
    *
    * @param password the password
    * @return a reference to this, so the API can be used fluently
@@ -134,8 +131,7 @@ public class ConnectOptions {
   }
 
   /**
-   * Set how long the connection lives without a call: 10 s to 24 h. When it is not set, the service gives the
-   * connection 15 min.
+   * Set how long the connection lives without a call: 10 s to 24 h. The default is 15 min.
    *
    * @param idleTimeout the time in milliseconds
    * @return a reference to this, so the API can be used fluently
@@ -149,7 +145,7 @@ public class ConnectOptions {
   }
 
   /**
-   * @return a JSON representation of the options, without the password
+   * @return the options as JSON, without the password
    */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();

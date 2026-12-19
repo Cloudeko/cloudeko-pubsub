@@ -6,25 +6,14 @@ import io.vertx.core.Deployable;
 import java.util.List;
 
 /**
- * The pub/sub service: topics and subscriptions of brokers, served as {@code cloudeko.pubsub.v1.PubSubService} over
- * gRPC and HTTP/JSON on a Unix domain socket. A caller connects to one broker of a backend, gets a token, and names it
- * in every other call. The service holds no backend of its own: its drivers open them.
- *
- * <h2><a id="lifecycle">Deploying and undeploying</a></h2>
+ * Serves brokers' topics and subscriptions as {@code cloudeko.pubsub.v1.PubSubService}, over gRPC and HTTP/JSON on a
+ * Unix domain socket. A caller connects to one broker, gets a token, and sends it in every other call. The drivers open
+ * the backends.
  *
  * <p>
- * Deploying the service runs these steps in order, and stops at the first that fails:
- * <ol>
- * <li>It creates the data folder when it is missing.</li>
- * <li>It deletes a file at the path of the socket, such as the socket of a run that crashed, and opens the
- * socket.</li>
- * </ol>
- * Undeploying it closes the socket, which ends every stream, then ends every connection and closes every backend. The
- * data folder holds only the files of {@code sqlite:} brokers: the service writes nothing else. Every program that
- * can connect to the socket can call the service.
- *
- * @apiNote The command {@code cloudeko-pubsub} deploys the service with every driver, and undeploys it on
- * {@code SIGTERM}:
+ * Deploying creates the data folder when it is missing, deletes any file left at the socket's path, and opens the
+ * socket. Undeploying closes the socket, ends every connection and closes every backend. The service writes only the
+ * files of {@code sqlite:} brokers. Every program that can open the socket can call it.
  *
  * <pre>{@code
  * vertx.deployVerticle(PubSubService.create(new PubSubServiceOptions()
@@ -35,18 +24,14 @@ import java.util.List;
 public interface PubSubService extends Deployable {
 
   /**
-   * Creates the pub/sub service. Deploying it fails with:
-   * <ul>
-   * <li>{@link io.vertx.core.file.FileSystemException} naming the data folder when it cannot be created, such as when
-   * it is a file</li>
-   * <li>{@link java.net.SocketException} naming the socket when its folder is missing, when its path has more than
-   * 106 bytes on Linux, or when it cannot be opened</li>
-   * </ul>
+   * Creates the service. Deploying it fails with a {@link io.vertx.core.file.FileSystemException} naming the data
+   * folder when it cannot be created, or a {@link java.net.SocketException} naming the socket when it cannot be opened,
+   * such as when its folder is missing or its path is longer than 106 bytes on Linux.
    *
-   * @param options the options, with a data folder and a socket
-   * @param drivers the drivers, each with a name of its own
+   * @param options the data folder and the socket, both required
+   * @param drivers the drivers, each with its own name
    * @return the service, not deployed yet
-   * @throws IllegalArgumentException when an option is missing, or when two drivers have one name, naming it
+   * @throws IllegalArgumentException when an option is missing, or two drivers have the same name
    */
   static PubSubService create(PubSubServiceOptions options, List<Driver> drivers) {
     return new PubSubServiceImpl(new PubSubServiceOptions(options), drivers);

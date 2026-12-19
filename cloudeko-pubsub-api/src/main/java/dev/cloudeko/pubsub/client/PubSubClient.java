@@ -6,8 +6,8 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 
 /**
- * A client of the pub/sub service on a Unix domain socket. It connects to brokers, each with the backend and the
- * credentials of its {@link ConnectOptions}, which only the service and this client keep.
+ * Connects to brokers of the pub/sub service on its Unix domain socket. Only the service and the client see a broker's
+ * credentials.
  *
  * <pre>{@code
  * PubSubClient client = PubSubClient.create(vertx, new PubSubClientOptions().setSocket("/run/pubsub.sock"));
@@ -19,10 +19,8 @@ import io.vertx.core.Vertx;
 public interface PubSubClient {
 
   /**
-   * Creates a client of the service.
-   *
    * @param vertx the Vert.x instance
-   * @param options the options, with the socket of the service
+   * @param options the service's socket
    * @return the client
    * @throws IllegalArgumentException when the socket is not set
    */
@@ -31,21 +29,18 @@ public interface PubSubClient {
   }
 
   /**
-   * Connects to a broker. It fails with a {@link PubSubException}:
-   * <ul>
-   * <li>{@code INVALID_ARGUMENT} when the name or the options are not valid, naming the field</li>
-   * <li>{@code UNAVAILABLE} when the database of the broker cannot be reached</li>
-   * <li>{@code PERMISSION_DENIED} when the database refuses the credentials</li>
-   * </ul>
+   * Connects to a broker. It fails with an {@link IllegalArgumentException} naming the field when the options are not
+   * valid, or with a {@link PubSubException}: {@code INVALID_ARGUMENT} naming the field, {@code UNAVAILABLE} when the
+   * database cannot be reached, or {@code PERMISSION_DENIED} when it refuses the credentials.
    *
-   * @param broker the name of the broker: 1 to 63 lower-case letters, digits and {@code -}, starting with a letter
-   * @param options the backend of the broker
+   * @param broker the broker's name: 1 to 63 lower-case letters, digits and {@code -}, starting with a letter
+   * @param options the broker's backend
    * @return the broker once the service connected to it
    */
   Future<PubSubBroker> connect(String broker, ConnectOptions options);
 
   /**
-   * Closes every broker of the client, then the client.
+   * Closes every broker, then the client.
    *
    * @return done once the client is closed
    */

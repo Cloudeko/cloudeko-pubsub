@@ -1,20 +1,21 @@
 package dev.cloudeko.pubsub.impl;
 
+import com.google.protobuf.Empty;
 import dev.cloudeko.pubsub.api.v1.DeleteSubscriptionRequest;
-import dev.cloudeko.pubsub.api.v1.DeleteSubscriptionResponse;
-import dev.cloudeko.pubsub.connection.internal.Connection;
+import dev.cloudeko.pubsub.broker.internal.ServiceBroker;
 import io.vertx.grpc.server.GrpcServerRequest;
 
-/**
- * Deletes a subscription of the broker of the connection, and its deliveries.
- */
-final class DeleteSubscriptionHandler extends PubSubHandler<DeleteSubscriptionRequest, DeleteSubscriptionResponse> {
+final class DeleteSubscriptionHandler extends PubSubHandler<DeleteSubscriptionRequest, Empty> {
 
   @Override
-  public void handle(GrpcServerRequest<DeleteSubscriptionRequest, DeleteSubscriptionResponse> request) {
-    Connection connection = connection();
-    request.handler(deleteRequest -> connection.getBroker().deleteSubscription(deleteRequest)
-        .onSuccess(request.response()::end)
-        .onFailure(failure -> fail(request.response(), failure)));
+  public void handle(GrpcServerRequest<DeleteSubscriptionRequest, Empty> request) {
+    ServiceBroker broker = getConnection().getBroker();
+    request.handler(deleteRequest -> {
+      checkName("name", deleteRequest.getName());
+      broker.deleteSubscription(deleteRequest.getName())
+          .map(Empty.getDefaultInstance())
+          .onSuccess(request.response()::end)
+          .onFailure(failure -> fail(request.response(), failure));
+    });
   }
 }

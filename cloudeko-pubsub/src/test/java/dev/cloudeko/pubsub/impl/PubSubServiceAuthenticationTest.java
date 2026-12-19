@@ -134,6 +134,7 @@ class PubSubServiceAuthenticationTest extends VertxTest {
         new JsonObject());
 
     assertThat(disconnection.statusCode()).isEqualTo(200);
+    assertThat(disconnection.body()).isEqualTo(new JsonObject());
     assertHttpUnauthenticated(bearer(token));
   }
 

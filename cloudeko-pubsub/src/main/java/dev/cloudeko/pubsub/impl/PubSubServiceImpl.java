@@ -18,11 +18,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * The {@link PubSubService} over a Vert.x gRPC server on a Unix domain socket, which serves each call over gRPC and
- * over HTTP/JSON. A {@link PubSubGrpcService} has the handler of each method, and an {@link AuthenticationHandler} in
- * front of the gRPC server authenticates each call but {@code Connect} with it.
- */
 public final class PubSubServiceImpl implements PubSubService {
 
   private static final System.Logger LOGGER = System.getLogger(PubSubServiceImpl.class.getName());
@@ -53,46 +48,33 @@ public final class PubSubServiceImpl implements PubSubService {
   @Override
   public Future<?> deploy(Context context) {
     Vertx vertx = context.owner();
+    FileSystem fileSystem = vertx.fileSystem();
     grpcService = new PubSubGrpcService(vertx, dataDirectory, drivers);
-    return createDataDirectory(vertx.fileSystem())
-        .compose(_ -> deleteSocketFile(vertx.fileSystem()))
-        .compose(_ -> listen(vertx))
+    httpServer = createServer(vertx);
+    return fileSystem.mkdirs(dataDirectory.toString())
+        .recover(failure -> Future.failedFuture(new FileSystemException("Data folder '" + dataDirectory
+            + "' cannot be created: " + failure.getMessage(), failure)))
+        .compose(_ -> fileSystem.exists(socket))
+        .compose(hasFile -> hasFile ? fileSystem.delete(socket) : Future.succeededFuture())
+        .compose(_ -> listen())
         .onSuccess(_ -> LOGGER.log(System.Logger.Level.INFO, "The pub/sub service listens on ''{0}''.", socket));
   }
 
   @Override
   public Future<?> undeploy(Context context) {
-    Future<Void> socketClosure = httpServer == null ? Future.succeededFuture() : httpServer.close();
-    return socketClosure.eventually(grpcService::close);
+    return httpServer.close().eventually(grpcService::close);
   }
 
-  private Future<Void> createDataDirectory(FileSystem fileSystem) {
-    return fileSystem.mkdirs(dataDirectory.toString()).recover(this::failDataDirectory);
-  }
-
-  private Future<Void> failDataDirectory(Throwable failure) {
-    String message = "Data folder '" + dataDirectory + "' cannot be created: " + failure.getMessage();
-    return Future.failedFuture(new FileSystemException(message, failure));
-  }
-
-  private Future<Void> deleteSocketFile(FileSystem fileSystem) {
-    return fileSystem.exists(socket).compose(hasFile -> hasFile ? fileSystem.delete(socket) : Future.succeededFuture());
-  }
-
-  private Future<HttpServer> listen(Vertx vertx) {
+  private HttpServer createServer(Vertx vertx) {
     GrpcServerOptions options = new GrpcServerOptions().setMaxMessageSize(MAXIMUM_MESSAGE_BYTES);
     GrpcServer grpcServer = GrpcServer.server(vertx, options).addService(grpcService);
     AuthenticationHandler authenticationHandler = new AuthenticationHandler(grpcService, grpcServer);
-    SocketAddress address = SocketAddress.domainSocketAddress(socket);
-    return vertx.createHttpServer()
-        .requestHandler(authenticationHandler)
-        .listen(address)
-        .onSuccess(server -> httpServer = server)
-        .recover(this::failSocket);
+    return vertx.createHttpServer().requestHandler(authenticationHandler);
   }
 
-  private Future<HttpServer> failSocket(Throwable failure) {
-    String message = "Socket '" + socket + "' cannot be opened: " + failure.getMessage();
-    return Future.failedFuture(new SocketException(message));
+  private Future<HttpServer> listen() {
+    return httpServer.listen(SocketAddress.domainSocketAddress(socket))
+        .recover(failure -> Future.failedFuture(new SocketException("Socket '" + socket + "' cannot be opened: "
+            + failure.getMessage())));
   }
 }

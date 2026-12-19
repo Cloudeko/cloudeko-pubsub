@@ -3,7 +3,7 @@ package dev.cloudeko.pubsub.tests;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.cloudeko.pubsub.api.v1.Delivery;
-import dev.cloudeko.pubsub.api.v1.StreamEventsRequest;
+import dev.cloudeko.pubsub.api.v1.PullRequest;
 import io.vertx.grpc.client.GrpcClientResponse;
 import io.vertx.grpc.common.GrpcStatus;
 import java.time.Duration;
@@ -18,11 +18,11 @@ import java.util.concurrent.TimeoutException;
 
 public final class DeliveryReader {
 
-  private final GrpcClientResponse<StreamEventsRequest, Delivery> response;
+  private final GrpcClientResponse<PullRequest, Delivery> response;
   private final BlockingQueue<Delivery> deliveries = new LinkedBlockingQueue<>();
   private final CompletableFuture<ServiceFailure> end = new CompletableFuture<>();
 
-  DeliveryReader(GrpcClientResponse<StreamEventsRequest, Delivery> response, List<String> responses) {
+  DeliveryReader(GrpcClientResponse<PullRequest, Delivery> response, List<String> responses) {
     this.response = response;
     response.handler(delivery -> {
       responses.add(delivery.toString());

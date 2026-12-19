@@ -1,13 +1,13 @@
 # Cloudeko Pub/Sub
 
 A pub/sub service on a Unix domain socket: programs publish events to topics and read them from subscriptions, over
-gRPC or HTTP/JSON. A program connects to a broker, which lives in the memory of the service or in a SQL database, and
+gRPC or HTTP/JSON. A program connects to a broker, which lives in the service's memory or in a SQL database, and
 gets a token that it names in every other call. Every event is a CloudEvent, and is delivered at least once to each
-subscription of its topic.
+of its topic's subscriptions.
 
 ## Get started
 
-Start the service with its data folder and the path of its socket:
+Start the service with its data folder and its socket's path:
 
 ```sh
 cloudeko-pubsub /var/lib/cloudeko/pubsub /var/lib/cloudeko/pubsub/pubsub.sock
@@ -17,16 +17,16 @@ The service serves `cloudeko.pubsub.v1.PubSubService` on the socket:
 
 | Call                 | What it does                                                         |
 | -------------------- | -------------------------------------------------------------------- |
-| `GetStatus`          | Returns the version, and the number of connections and backends      |
-| `Connect`            | Connects to a broker, and returns the token of the connection        |
-| `Disconnect`         | Ends the connection of the token                                     |
+| `GetStatus`          | Returns the version, and how many connections and backends it has   |
+| `Connect`            | Connects to a broker, and returns the connection's token            |
+| `Disconnect`         | Ends the token's connection                                          |
 | `Publish`            | Publishes an event to a topic                                        |
-| `CreateSubscription` | Creates a subscription of a topic                                    |
+| `CreateSubscription` | Creates a subscription to a topic                                    |
 | `GetSubscription`    | Returns a subscription                                               |
-| `ListSubscriptions`  | Lists the subscriptions of the broker                                |
+| `ListSubscriptions`  | Lists the broker's subscriptions                                     |
 | `DeleteSubscription` | Deletes a subscription and the events that wait for it              |
-| `StreamEvents`       | Streams the events of a subscription                                 |
-| `Acknowledge`        | Accepts, retries or rejects a delivery of a stream                   |
+| `Pull`               | Streams a subscription's events                                      |
+| `Acknowledge`        | Forgets a stream's deliveries, or gives them a new deadline          |
 
 ## Modules
 
@@ -49,7 +49,7 @@ The service serves `cloudeko.pubsub.v1.PubSubService` on the socket:
 
 ## Run the tests
 
-Java 25 and Maven 3.9 or later. The tests of PostgreSQL, MariaDB and SQL Server run their database in Docker with
+Java 25 and Maven 3.9 or later. The PostgreSQL, MariaDB and SQL Server tests run their database in Docker with
 Testcontainers:
 
 ```sh

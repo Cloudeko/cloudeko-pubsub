@@ -1,8 +1,8 @@
 package dev.cloudeko.pubsub.impl;
 
 import com.google.protobuf.Descriptors;
-import dev.cloudeko.pubsub.api.ConnectSettings;
 import dev.cloudeko.pubsub.api.v1.PubSubServiceGrpcService;
+import dev.cloudeko.pubsub.connection.impl.BackendReferenceImpl;
 import dev.cloudeko.pubsub.connection.internal.BackendReference;
 import dev.cloudeko.pubsub.connection.internal.Connection;
 import dev.cloudeko.pubsub.driver.BackendSpecification;
@@ -21,23 +21,16 @@ import io.vertx.grpc.common.ServiceName;
 import io.vertx.grpc.server.GrpcServerRequest;
 import io.vertx.grpc.server.Service;
 import io.vertx.grpc.server.StatusException;
+import io.vertx.grpc.transcoding.TranscodingServiceMethod;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
-/**
- * The gRPC service {@code cloudeko.pubsub.v1.PubSubService}: a handler for each method, each served over gRPC and
- * over HTTP/JSON by the transcoding of its method, and the backends of the connections by key. Each
- * {@link BackendReference} has its connections.
- *
- * <p>
- * The service is the {@link AuthenticationProvider} of its callers: the {@link TokenCredentials} of a call give the
- * live connection of a backend that the token names, as its {@link User}, and start its idle timeout again. Closing
- * the service ends every connection.
- *
- * @implNote A backend that fails to open is forgotten at once, so the next {@code Connect} tries again.
- */
 final class PubSubGrpcService implements Service, AuthenticationProvider {
 
   private final Vertx vertx;
@@ -61,9 +54,16 @@ final class PubSubGrpcService implements Service, AuthenticationProvider {
     return PubSubServiceGrpcService.SERVICE_DESCRIPTOR;
   }
 
+  /**
+   * Returns the methods with an HTTP verb route, such as {@code :pull}, first. The server tries the routes of one path
+   * in this order, and {@code /v1/subscriptions/{name}} would also match {@code billing:pull}.
+   */
   @Override
   public List<ServiceMethod<?, ?>> methods() {
-    return PubSubServiceGrpcService.all();
+    List<ServiceMethod<?, ?>> methods = new ArrayList<>(PubSubServiceGrpcService.all());
+    methods.sort(Comparator.comparing(method -> !(method instanceof TranscodingServiceMethod<?, ?> transcodingMethod
+        && transcodingMethod.options().getPath().contains(":"))));
+    return methods;
   }
 
   @Override
@@ -80,7 +80,7 @@ final class PubSubGrpcService implements Service, AuthenticationProvider {
       case "ListSubscriptions" -> new ListSubscriptionsHandler();
       case "DeleteSubscription" -> new DeleteSubscriptionHandler();
       case "Acknowledge" -> new AcknowledgeHandler();
-      case "StreamEvents" -> new StreamEventsHandler();
+      case "Pull" -> new PullHandler();
       default -> throw new IllegalArgumentException("The service has no method '" + method.methodName() + "'.");
     };
     return (Handler<GrpcServerRequest<Request, Response>>) handler;
@@ -90,10 +90,10 @@ final class PubSubGrpcService implements Service, AuthenticationProvider {
   public Future<User> authenticate(Credentials credentials) {
     if (credentials instanceof TokenCredentials tokenCredentials) {
       for (BackendReference backend : backends.values()) {
-        Connection connection = backend.findConnection(tokenCredentials.getToken());
-        if (connection != null) {
-          connection.startIdleTimer();
-          return Future.succeededFuture(connection);
+        Optional<Connection> connection = backend.findConnection(tokenCredentials.getToken());
+        if (connection.isPresent()) {
+          connection.get().startIdleTimer();
+          return Future.succeededFuture(connection.get());
         }
       }
     }
@@ -107,42 +107,27 @@ final class PubSubGrpcService implements Service, AuthenticationProvider {
     return Future.join(closures).mapEmpty();
   }
 
-  /**
-   * Connects to a broker of the backend of the settings, which it opens when no connection uses it yet.
-   *
-   * @param settings the settings of the {@code Connect}
-   * @return the connection, or the {@link StatusException} of the driver when the backend cannot open
-   * @throws StatusException {@code INVALID_ARGUMENT} when the service has no driver of the settings, or the driver
-   * refuses them
-   */
-  Future<Connection> connect(ConnectSettings settings) {
-    String driverName = settings.specification().getDriverName();
-    Driver driver = drivers.get(driverName);
+  Future<Connection> connect(BackendSpecification specification, String broker, Duration idleTimeout) {
+    Driver driver = drivers.get(specification.getDriverName());
     if (driver == null) {
-      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, "The service has no driver '" + driverName + "'.");
+      throw new StatusException(GrpcStatus.INVALID_ARGUMENT, "The service has no driver '"
+          + specification.getDriverName() + "'.");
     }
-    BackendSpecification specification = driver.normalize(settings.specification(), dataDirectory);
-    BackendReference backend = backends.computeIfAbsent(specification.toKey(), key -> open(driver, specification,
-        key));
-    return backend.connect(settings.broker(), settings.idleTimeout());
+    BackendSpecification normal = driver.normalize(specification, dataDirectory);
+    BackendReference backend = backends.computeIfAbsent(normal.toKey(), key -> open(driver, normal, key));
+    return backend.connect(broker, idleTimeout);
   }
 
-  /**
-   * @return how many connections are live
-   */
   int getConnectionCount() {
     return backends.values().stream().mapToInt(BackendReference::getConnectionCount).sum();
   }
 
-  /**
-   * @return how many backends are open
-   */
   int getBackendCount() {
     return (int) backends.values().stream().filter(BackendReference::isOpen).count();
   }
 
   private BackendReference open(Driver driver, BackendSpecification specification, BackendSpecification key) {
-    BackendReference backend = BackendReference.create(vertx, driver.connect(vertx, specification));
+    BackendReference backend = new BackendReferenceImpl(vertx, driver.connect(vertx, specification));
     backend.getEnd().onComplete(_ -> backends.remove(key, backend));
     return backend;
   }

@@ -7,14 +7,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * The brokers of a {@link dev.cloudeko.pubsub.memory.MemoryDriver}, by name. Closing it keeps them.
+ * Keeps brokers in the service's memory. Closing it keeps them.
  */
 public final class MemoryBackend implements Backend {
 
   private final Map<String, MemoryBroker> brokerByName = new HashMap<>();
 
   @Override
-  public Broker broker(String name) {
+  public Broker getBroker(String name) {
     return brokerByName.computeIfAbsent(name, MemoryBroker::new);
   }
 

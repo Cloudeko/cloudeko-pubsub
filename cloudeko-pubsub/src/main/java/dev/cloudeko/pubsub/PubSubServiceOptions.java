@@ -5,7 +5,7 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Configuration for a {@link PubSubService}: its data folder and its socket, both required.
+ * The data folder and the socket of a {@link PubSubService}. Both are required.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -28,17 +28,16 @@ public class PubSubServiceOptions {
   }
 
   /**
-   * @return the data folder of the service, or {@code null} when it is not set
+   * @return the data folder, or {@code null} when it is not set
    */
   public String getDataDirectory() {
     return dataDirectory;
   }
 
   /**
-   * Set the data folder of the service, which holds the files of its {@code sqlite:} brokers. The service creates it
-   * when it is missing. It is required.
+   * Set the folder for the files of {@code sqlite:} brokers. The service creates it when it is missing.
    *
-   * @param dataDirectory the path of the folder
+   * @param dataDirectory the folder's path
    * @return a reference to this, so the API can be used fluently
    */
   public PubSubServiceOptions setDataDirectory(String dataDirectory) {
@@ -50,16 +49,16 @@ public class PubSubServiceOptions {
   }
 
   /**
-   * @return the path of the socket of the service, or {@code null} when it is not set
+   * @return the socket's path, or {@code null} when it is not set
    */
   public String getSocket() {
     return socket;
   }
 
   /**
-   * Set the path of the Unix domain socket of the service, in a folder that exists. It is required.
+   * Set the path of the Unix domain socket. Its folder must exist.
    *
-   * @param socket the path of the socket
+   * @param socket the socket's path
    * @return a reference to this, so the API can be used fluently
    */
   public PubSubServiceOptions setSocket(String socket) {
@@ -71,7 +70,7 @@ public class PubSubServiceOptions {
   }
 
   /**
-   * @return a JSON representation of the options
+   * @return the options as JSON
    */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();

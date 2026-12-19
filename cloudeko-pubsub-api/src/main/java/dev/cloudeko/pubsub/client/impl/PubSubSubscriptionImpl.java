@@ -1,7 +1,7 @@
 package dev.cloudeko.pubsub.client.impl;
 
 import dev.cloudeko.pubsub.api.v1.Delivery;
-import dev.cloudeko.pubsub.api.v1.StreamEventsRequest;
+import dev.cloudeko.pubsub.api.v1.PullRequest;
 import dev.cloudeko.pubsub.client.PubSubDelivery;
 import dev.cloudeko.pubsub.client.PubSubException;
 import dev.cloudeko.pubsub.client.PubSubSubscription;
@@ -13,9 +13,8 @@ import io.vertx.grpc.common.GrpcStatus;
 import java.util.Set;
 
 /**
- * A {@link PubSubSubscription} over one {@code StreamEvents} call at a time. When the call ends, it opens another
- * after a wait of 1 s, doubling up to 30 s, until one opens. A call that the service refuses for good, because the
- * subscription does not exist or the request is not valid, ends the stream with its exception.
+ * Reads a subscription through one {@code Pull} call at a time. When the call ends, it opens another after 1 s,
+ * doubling up to 30 s. {@code NOT_FOUND}, {@code INVALID_ARGUMENT} and {@code PERMISSION_DENIED} end it for good.
  */
 final class PubSubSubscriptionImpl implements PubSubSubscription {
 
@@ -29,7 +28,7 @@ final class PubSubSubscriptionImpl implements PubSubSubscription {
   private Handler<PubSubDelivery> handler;
   private Handler<Throwable> exceptionHandler;
   private Handler<Void> endHandler;
-  private GrpcClientResponse<StreamEventsRequest, Delivery> deliveryStream;
+  private GrpcClientResponse<PullRequest, Delivery> deliveryStream;
   private long demand = Long.MAX_VALUE;
   private long waitMilliseconds = FIRST_WAIT_MILLISECONDS;
   private long timerId = -1;
@@ -113,16 +112,16 @@ final class PubSubSubscriptionImpl implements PubSubSubscription {
 
   private void startStream() {
     isStarting = true;
-    broker.streamEvents(name).onComplete(this::receive);
+    broker.pull(name).onComplete(this::receive);
   }
 
-  private synchronized void receive(AsyncResult<GrpcClientResponse<StreamEventsRequest, Delivery>> streamStart) {
+  private synchronized void receive(AsyncResult<GrpcClientResponse<PullRequest, Delivery>> streamStart) {
     isStarting = false;
     if (streamStart.failed()) {
       end(streamStart.cause());
       return;
     }
-    GrpcClientResponse<StreamEventsRequest, Delivery> stream = streamStart.result();
+    GrpcClientResponse<PullRequest, Delivery> stream = streamStart.result();
     if (isClosed) {
       stream.request().cancel();
       return;
@@ -151,7 +150,7 @@ final class PubSubSubscriptionImpl implements PubSubSubscription {
     }
   }
 
-  private synchronized void closeStream(GrpcClientResponse<StreamEventsRequest, Delivery> stream, Throwable failure) {
+  private synchronized void closeStream(GrpcClientResponse<PullRequest, Delivery> stream, Throwable failure) {
     if (deliveryStream != stream) {
       return;
     }

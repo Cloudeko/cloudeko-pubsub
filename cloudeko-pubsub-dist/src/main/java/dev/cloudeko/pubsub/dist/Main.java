@@ -12,18 +12,6 @@ import java.util.List;
 import java.util.concurrent.CompletionException;
 import sun.misc.Signal;
 
-/**
- * The command {@code cloudeko-pubsub <DATA_DIR> <SOCKET>}. It deploys the {@link PubSubService} with its data folder
- * {@code <DATA_DIR>}, its socket at {@code <SOCKET>} and every driver: {@code memory}, and {@code sql} for
- * PostgreSQL, MariaDB, SQL Server and SQLite. It undeploys it on {@code SIGINT} or {@code SIGTERM}. It prints why the
- * service cannot start to the standard error stream. It exits with one of these codes:
- * <ul>
- * <li>0 when the service stopped after a signal</li>
- * <li>1 when the service cannot start</li>
- * <li>2 when the arguments are not two paths</li>
- * <li>128 plus the number of the signal when a second signal comes while the service stops</li>
- * </ul>
- */
 public final class Main {
 
   private static final int FAILURE_EXIT_CODE = 1;
@@ -53,11 +41,6 @@ public final class Main {
     System.exit(new Main(service).serve());
   }
 
-  /**
-   * Runs the pub/sub service until a shutdown signal.
-   *
-   * @return the exit code
-   */
   int serve() {
     Promise<Void> shutdown = Promise.promise();
     stopOnSignal(new Signal("INT"), shutdown);

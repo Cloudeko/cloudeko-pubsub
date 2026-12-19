@@ -3,8 +3,8 @@ package dev.cloudeko.pubsub.connection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.cloudeko.pubsub.api.v1.StreamEventsRequest;
 import dev.cloudeko.pubsub.broker.internal.DeliveryStream;
+import dev.cloudeko.pubsub.connection.impl.BackendReferenceImpl;
 import dev.cloudeko.pubsub.connection.internal.BackendReference;
 import dev.cloudeko.pubsub.connection.internal.Connection;
 import dev.cloudeko.pubsub.tests.FakeDriver;
@@ -31,7 +31,7 @@ class ConnectionTest extends VertxTest {
   @BeforeEach
   void createBackend() {
     driver = new FakeDriver();
-    backend = BackendReference.create(vertx, Future.succeededFuture(driver.createBackend()));
+    backend = new BackendReferenceImpl(vertx, Future.succeededFuture(driver.createBackend()));
     context = vertx.getOrCreateContext();
   }
 
@@ -89,7 +89,7 @@ class ConnectionTest extends VertxTest {
 
   @Test
   void failsWithTheStatusOfABackendThatCannotOpen() {
-    backend = BackendReference.create(vertx, Future.failedFuture(new StatusException(GrpcStatus.PERMISSION_DENIED,
+    backend = new BackendReferenceImpl(vertx, Future.failedFuture(new StatusException(GrpcStatus.PERMISSION_DENIED,
         "The database refused the credentials.")));
 
     assertThatThrownBy(() -> connect("main", IDLE_TIMEOUT)).isInstanceOfSatisfying(StatusException.class,
@@ -103,20 +103,19 @@ class ConnectionTest extends VertxTest {
 
   @Test
   void failsWithAFailureOfABackendThatIsNotAStatus() {
-    backend = BackendReference.create(vertx, Future.failedFuture(new IllegalStateException("The pool broke.")));
+    backend = new BackendReferenceImpl(vertx, Future.failedFuture(new IllegalStateException("The pool broke.")));
 
     assertThatThrownBy(() -> connect("main", IDLE_TIMEOUT)).isInstanceOf(IllegalStateException.class)
         .hasMessage("The pool broke.");
   }
 
   @Test
-  void endsAfterItsIdleTimeoutAndClosesTheBackend() throws TimeoutException, InterruptedException {
+  void endsAfterItsIdleTimeoutAndClosesTheBackend() throws TimeoutException {
     Connection connection = connect("main", Duration.ofMillis(200));
 
-    Thread.sleep(500);
+    connection.getEnd().await(TIMEOUT);
 
-    assertThat(connection.getEnd().succeeded()).isTrue();
-    assertThat(driver.getCloseCount()).isEqualTo(1);
+    assertThat(onContext(() -> Future.succeededFuture(driver.getCloseCount()))).isEqualTo(1);
   }
 
   @Test
@@ -143,9 +142,8 @@ class ConnectionTest extends VertxTest {
     Thread.sleep(500);
     assertThat(connection.getEnd().isComplete()).isFalse();
     context.runOnContext(_ -> stream.close());
-    Thread.sleep(500);
 
-    assertThat(connection.getEnd().succeeded()).isTrue();
+    connection.getEnd().await(TIMEOUT);
   }
 
   @Test
@@ -164,19 +162,21 @@ class ConnectionTest extends VertxTest {
   }
 
   private DeliveryStream holdOpen(Connection connection) throws TimeoutException {
-    return onContext(() -> connection.getBroker().stream(StreamEventsRequest.newBuilder().setName("billing").build())
-        .onSuccess(connection::holdOpen));
+    return onContext(() -> connection.getBroker().pull("billing").compose(stream -> {
+      connection.holdOpen(stream);
+      return Future.succeededFuture(stream);
+    }));
   }
 
   private <Result> Result onContext(Supplier<Future<Result>> action) throws TimeoutException {
-    Promise<Result> outcome = Promise.promise();
+    Promise<Result> promise = Promise.promise();
     context.runOnContext(_ -> {
       try {
-        action.get().onComplete(outcome);
+        action.get().onComplete(promise);
       } catch (RuntimeException failure) {
-        outcome.fail(failure);
+        promise.fail(failure);
       }
     });
-    return outcome.future().await(TIMEOUT);
+    return promise.future().await(TIMEOUT);
   }
 }

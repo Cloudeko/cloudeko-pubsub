@@ -9,9 +9,9 @@ import io.vertx.core.Vertx;
 import java.nio.file.Path;
 
 /**
- * The driver of the field {@code memory} of a {@code Connect}: brokers that live in the memory of the service. A
- * broker keeps its subscriptions and its events for as long as the driver lives, also when no connection uses it, and
- * loses them when the service stops. Each driver has brokers of its own.
+ * Keeps brokers in the service's memory, for {@code Connect} with the field {@code memory}. A broker keeps its
+ * subscriptions and events while the driver lives, also with no connection, and loses them when the service stops. Each
+ * driver has its own brokers.
  */
 public final class MemoryDriver implements Driver {
 

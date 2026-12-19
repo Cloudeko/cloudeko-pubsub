@@ -11,32 +11,34 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.ext.auth.User;
 import io.vertx.grpc.common.GrpcStatus;
 import io.vertx.grpc.server.StatusException;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
-/**
- * The {@link Connection} of a caller: its idle timer, and the streams that hold it open. While a stream is open, the
- * timer does not run. Once the last stream ends, it starts again.
- */
-final class ConnectionImpl implements Connection {
+public final class ConnectionImpl implements Connection {
+
+  private static final int TOKEN_BYTES = 32;
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   private final Vertx vertx;
   private final String token;
   private final ServiceBroker broker;
   private final Duration idleTimeout;
-  private final BackendReferenceImpl backend;
   private final List<DeliveryStream> streams = new ArrayList<>();
   private final Promise<Void> end = Promise.promise();
   private long timerId = -1;
 
-  ConnectionImpl(Vertx vertx, String token, ServiceBroker broker, Duration idleTimeout, BackendReferenceImpl backend) {
+  public ConnectionImpl(Vertx vertx, ServiceBroker broker, Duration idleTimeout) {
+    byte[] tokenBytes = new byte[TOKEN_BYTES];
+    RANDOM.nextBytes(tokenBytes);
     this.vertx = vertx;
-    this.token = token;
+    this.token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
     this.broker = broker;
     this.idleTimeout = idleTimeout;
-    this.backend = backend;
+    startIdleTimer();
   }
 
   @Override
@@ -106,6 +108,6 @@ final class ConnectionImpl implements Connection {
     streams.clear();
     openStreams.forEach(stream -> stream.fail(new StatusException(GrpcStatus.UNAUTHENTICATED,
         "The connection of the stream ended.")));
-    return backend.remove(this);
+    return Future.succeededFuture();
   }
 }

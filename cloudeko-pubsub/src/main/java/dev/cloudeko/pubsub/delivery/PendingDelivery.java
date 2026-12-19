@@ -6,8 +6,7 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * A delivery that a broker holds for one subscription, as {@link DeliveryPolicy} changes it. A broker implements it
- * over its own storage.
+ * A delivery that a broker keeps for one subscription, in its own storage. {@link DeliveryPolicy} changes it.
  */
 public interface PendingDelivery {
 
@@ -24,7 +23,13 @@ public interface PendingDelivery {
   Future<Void> forget();
 
   /**
-   * Makes the delivery due again at a time, with no lease.
+   * @param deadline when the lease ends
+   * @return done once the lease ends at that time
+   */
+  Future<Void> changeDeadline(Instant deadline);
+
+  /**
+   * Ends the lease, and makes the delivery due again.
    *
    * @param dueTime when the delivery is due
    * @return done once the delivery waits for that time
@@ -32,10 +37,10 @@ public interface PendingDelivery {
   Future<Void> sendAgain(Instant dueTime);
 
   /**
-   * Publishes the event to another topic of the broker, with more attributes, and forgets the delivery.
+   * Publishes the event to another topic, with more attributes, and forgets the delivery.
    *
    * @param topic the dead letter topic
-   * @param attributes the attributes to add to the event
+   * @param attributes the attributes to add
    * @return done once the event is published and the delivery is gone
    */
   Future<Void> moveToDeadLetter(String topic, Map<String, AttributeValue> attributes);

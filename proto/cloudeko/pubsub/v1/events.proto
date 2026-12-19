@@ -9,13 +9,13 @@ option java_multiple_files = true;
 option java_outer_classname = "EventsProto";
 option java_package = "dev.cloudeko.pubsub.api.v1";
 
-// An event, in the CloudEvents 1.0 protobuf format: the fields and their numbers are the `CloudEvent` of the format,
-// so an event on the wire is a CloudEvent.
+// An event in the CloudEvents 1.0 protobuf format: the fields and their numbers are the format's `CloudEvent`, so an
+// event on the wire is a CloudEvent.
 //
 // The publisher sets `type`, the data and its own attributes. The service sets `id`, `source` and `spec_version` when
-// they are empty, and the attribute `time` when the publisher sends none. An event is at most 1 MiB in this format.
+// they are empty, and the attribute `time` when it is missing. An event in this format is at most 1 MiB.
 message Event {
-  // The id of the event, unique within its source. When it is empty, the service sets a random UUID.
+  // The id, unique within its source. When it is empty, the service sets a random UUID.
   string id = 1;
 
   // Where the event happened, as a URI reference. When it is empty, the service sets `/brokers/<BROKER>/topics/<TOPIC>`.
@@ -27,11 +27,11 @@ message Event {
   // What happened, such as `weather.forecast.updated`. Required.
   string type = 4;
 
-  // The other attributes of the event, by name, such as `datacontenttype`, `subject` and `time`. A name is 1 to 20
-  // lower-case letters and digits. When `time` is missing, the service sets it to the time it accepts the event.
+  // The other attributes, by name, such as `datacontenttype`, `subject` and `time`. A name is 1 to 20 lower-case
+  // letters and digits. When `time` is missing, the service sets the time it accepts the event.
   map<string, AttributeValue> attributes = 5;
 
-  // The data of the event. Missing when the event has none.
+  // The data. Missing when the event has none.
   oneof data {
     // Data in a format that the other fields do not name.
     bytes binary_data = 6;
@@ -44,7 +44,7 @@ message Event {
   }
 }
 
-// The value of one attribute of an event, in one of the types that CloudEvents defines.
+// An attribute's value, in one of the types that CloudEvents defines.
 message AttributeValue {
   // The value. Required.
   oneof attr {

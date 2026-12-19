@@ -10,7 +10,6 @@ import dev.cloudeko.data.Database;
 import dev.cloudeko.data.Table;
 import dev.cloudeko.database.DeleteQuery;
 import dev.cloudeko.database.Query;
-import dev.cloudeko.pubsub.api.v1.AcknowledgeRequest.Action;
 import dev.cloudeko.pubsub.api.v1.Event;
 import dev.cloudeko.pubsub.api.v1.Subscription;
 import dev.cloudeko.pubsub.delivery.DeliveryPolicy;
@@ -22,13 +21,12 @@ import dev.cloudeko.pubsub.sql.table.SubscriptionRow;
 import io.vertx.core.Future;
 import io.vertx.grpc.common.GrpcStatus;
 import io.vertx.grpc.server.StatusException;
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-/**
- * A broker in a SQL database: the rows of its name in {@code pubsub_subscriptions}, {@code pubsub_events} and
- * {@code pubsub_deliveries}.
- */
 final class SqlBroker implements Broker {
 
   private final String name;
@@ -36,6 +34,7 @@ final class SqlBroker implements Broker {
   private final Table<SubscriptionRow> subscriptions;
   private final Table<EventRow> events;
   private final Table<DeliveryRow> deliveries;
+  private final Map<String, SqlTopic> topicByName = new HashMap<>();
 
   SqlBroker(String name, Database database) {
     this.name = name;
@@ -52,22 +51,21 @@ final class SqlBroker implements Broker {
 
   @Override
   public Future<String> publish(String topic, Event event) {
-    return database.transaction(_ -> new SqlTopic(this, topic).publish(event)).map(event.getId());
+    return database.transaction(_ -> getTopic(topic).publish(event)).map(event.getId());
   }
 
   @Override
-  public Future<Subscription> createSubscription(Subscription settings) {
+  public Future<Subscription> createSubscription(Subscription subscription) {
     SubscriptionRow row = SubscriptionRow.newBuilder()
         .setBroker(name)
-        .setName(settings.getName())
-        .setTopic(settings.getTopic())
-        .setSubscription(settings.toByteString())
+        .setName(subscription.getName())
+        .setTopic(subscription.getTopic())
+        .setSubscription(subscription.toByteString())
         .build();
-    IllegalStateException deletion = new IllegalStateException("Subscription '" + settings.getName()
-        + "' was deleted while it was created.");
     return subscriptions.execute(List.of(row), Conflict.ignore())
-        .compose(_ -> getSubscription(settings.getName()))
-        .map(subscription -> subscription.orElseThrow(() -> deletion));
+        .compose(_ -> getSubscription(subscription.getName()))
+        .map(existing -> existing.orElseThrow(() -> new IllegalStateException("Subscription '"
+            + subscription.getName() + "' was deleted while it was created.")));
   }
 
   @Override
@@ -84,7 +82,9 @@ final class SqlBroker implements Broker {
 
   @Override
   public Future<Boolean> deleteSubscription(String subscription) {
-    return database.transaction(_ -> deleteSubscriptionRows(subscription));
+    DeleteQuery deletion = subscriptions.delete().where(and(eq("broker", name), eq("name", subscription)));
+    return database.transaction(_ -> subscriptions.execute(deletion)
+        .compose(rowCount -> rowCount == 0 ? Future.succeededFuture(false) : deleteDeliveries(subscription)));
   }
 
   @Override
@@ -93,56 +93,41 @@ final class SqlBroker implements Broker {
   }
 
   @Override
-  public Future<Void> acknowledge(String subscriptionName, String deliveryId, Action action) {
-    return findSubscription(subscriptionName).compose(subscription -> subscription.acknowledge(deliveryId, action));
+  public Future<Void> acknowledge(String subscriptionName, List<String> acknowledgeIds) {
+    return findSubscription(subscriptionName).compose(subscription -> subscription.acknowledge(acknowledgeIds));
   }
 
-  /**
-   * @return the database of the broker
-   */
+  @Override
+  public Future<Void> setDeadline(String subscriptionName, List<String> acknowledgeIds, Duration deadline) {
+    return findSubscription(subscriptionName).compose(subscription -> subscription.setDeadline(acknowledgeIds, deadline));
+  }
+
+  SqlTopic getTopic(String name) {
+    return topicByName.computeIfAbsent(name, _ -> new SqlTopic(this, name));
+  }
+
   Database getDatabase() {
     return database;
   }
 
-  /**
-   * @return the table of the deliveries
-   */
   Table<DeliveryRow> getDeliveries() {
     return deliveries;
   }
 
-  /**
-   * @return the table of the subscriptions
-   */
   Table<SubscriptionRow> getSubscriptions() {
     return subscriptions;
   }
 
-  /**
-   * @return the table of the events
-   */
   Table<EventRow> getEvents() {
     return events;
   }
 
-  /**
-   * Deletes an event when no delivery waits for it anymore.
-   *
-   * @param id the id of the row of the event
-   * @return done once it is deleted, or kept
-   */
   Future<Void> deleteEventWithoutDeliveries(String id) {
     Query deliveriesOfEvent = deliveries.query().on("broker", "broker").on("event_id", "id");
     return events.execute(events.delete().where(and(eq("broker", name), eq("id", id), notExists(deliveriesOfEvent))))
         .mapEmpty();
   }
 
-  /**
-   * Reads the event of a row of the broker.
-   *
-   * @param row the row
-   * @return the event
-   */
   Event toEvent(EventRow row) {
     try {
       return Event.parseFrom(row.getEvent());
@@ -153,17 +138,10 @@ final class SqlBroker implements Broker {
   }
 
   private Future<SqlSubscription> findSubscription(String subscription) {
-    StatusException unknownSubscription = new StatusException(GrpcStatus.NOT_FOUND, "Subscription '" + subscription
-        + "' does not exist.");
     return getSubscription(subscription)
-        .map(settings -> settings.orElseThrow(() -> unknownSubscription))
-        .map(settings -> new SqlSubscription(this, subscription, new DeliveryPolicy(settings)));
-  }
-
-  private Future<Boolean> deleteSubscriptionRows(String subscription) {
-    DeleteQuery deletion = subscriptions.delete().where(and(eq("broker", name), eq("name", subscription)));
-    return subscriptions.execute(deletion).compose(rowCount -> rowCount == 0 ? Future.succeededFuture(false)
-        : deleteDeliveries(subscription));
+        .map(existing -> existing.orElseThrow(() -> new StatusException(GrpcStatus.NOT_FOUND, "Subscription '"
+            + subscription + "' does not exist.")))
+        .map(existing -> new SqlSubscription(this, subscription, new DeliveryPolicy(existing)));
   }
 
   private Future<Boolean> deleteDeliveries(String subscription) {

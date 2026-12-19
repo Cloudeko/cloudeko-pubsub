@@ -1,7 +1,7 @@
 package dev.cloudeko.pubsub.tests;
 
 import dev.cloudeko.pubsub.api.v1.PubSubServiceGrpcClient;
-import dev.cloudeko.pubsub.api.v1.StreamEventsRequest;
+import dev.cloudeko.pubsub.api.v1.PullRequest;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpHeaders;
@@ -50,9 +50,9 @@ public final class ServiceClient {
     }
   }
 
-  public DeliveryReader stream(String subscription, String token) throws TimeoutException {
-    StreamEventsRequest request = StreamEventsRequest.newBuilder().setName(subscription).build();
-    return new DeliveryReader(start(PubSubServiceGrpcClient.StreamEvents, request, toAuthorization(token)),
+  public DeliveryReader pull(String subscription, String token) throws TimeoutException {
+    PullRequest request = PullRequest.newBuilder().setName(subscription).build();
+    return new DeliveryReader(start(PubSubServiceGrpcClient.Pull, request, toAuthorization(token)),
         responses);
   }
 

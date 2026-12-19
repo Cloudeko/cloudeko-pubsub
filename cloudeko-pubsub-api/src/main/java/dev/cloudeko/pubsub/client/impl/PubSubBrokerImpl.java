@@ -1,8 +1,11 @@
 package dev.cloudeko.pubsub.client.impl;
 
+import com.google.protobuf.ByteString;
+import com.google.protobuf.Duration;
+import com.google.protobuf.Timestamp;
 import dev.cloudeko.pubsub.api.v1.AcknowledgeRequest;
-import dev.cloudeko.pubsub.api.v1.ConnectRequest;
-import dev.cloudeko.pubsub.api.v1.Connection;
+import dev.cloudeko.pubsub.api.v1.AttributeValue;
+import dev.cloudeko.pubsub.api.v1.DeadLetter;
 import dev.cloudeko.pubsub.api.v1.DeleteSubscriptionRequest;
 import dev.cloudeko.pubsub.api.v1.Delivery;
 import dev.cloudeko.pubsub.api.v1.DisconnectRequest;
@@ -10,9 +13,9 @@ import dev.cloudeko.pubsub.api.v1.Event;
 import dev.cloudeko.pubsub.api.v1.PubSubServiceGrpcClient;
 import dev.cloudeko.pubsub.api.v1.PublishRequest;
 import dev.cloudeko.pubsub.api.v1.PublishResponse;
-import dev.cloudeko.pubsub.api.v1.StreamEventsRequest;
+import dev.cloudeko.pubsub.api.v1.PullRequest;
+import dev.cloudeko.pubsub.api.v1.RetryPolicy;
 import dev.cloudeko.pubsub.api.v1.Subscription;
-import dev.cloudeko.pubsub.client.ConnectOptions;
 import dev.cloudeko.pubsub.client.PubSubBroker;
 import dev.cloudeko.pubsub.client.PubSubEvent;
 import dev.cloudeko.pubsub.client.PubSubException;
@@ -25,43 +28,18 @@ import io.vertx.grpc.common.GrpcStatus;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
-/**
- * A {@link PubSubBroker}: the token of its current connection, and the subscriptions it made, which it closes when it
- * closes. A call that fails with {@code UNAUTHENTICATED} connects again, once for every call that used the same
- * token, and repeats.
- */
 final class PubSubBrokerImpl implements PubSubBroker {
 
   private final PubSubClientImpl client;
   private final String name;
-  private final ConnectOptions options;
+  private final BrokerConnection connection;
   private final Set<PubSubSubscriptionImpl> subscriptions = ConcurrentHashMap.newKeySet();
-  private Future<String> token;
-  private boolean isClosed;
 
-  PubSubBrokerImpl(PubSubClientImpl client, String name, ConnectOptions options) {
+  PubSubBrokerImpl(PubSubClientImpl client, String name, BrokerConnection connection) {
     this.client = client;
     this.name = name;
-    this.options = options;
-  }
-
-  /**
-   * Opens the first connection of the broker.
-   *
-   * @return done once the service returned the token, or the failure of {@code Connect}
-   */
-  synchronized Future<Void> connect() {
-    ConnectRequest request;
-    try {
-      request = new ConnectOptionsRequest(name, options).toRequest();
-    } catch (IllegalArgumentException failure) {
-      token = Future.failedFuture(failure);
-      return Future.failedFuture(failure);
-    }
-    token = client.send(PubSubServiceGrpcClient.Connect, request, null).map(Connection::getToken);
-    return token.mapEmpty();
+    this.connection = connection;
   }
 
   @Override
@@ -71,9 +49,8 @@ final class PubSubBrokerImpl implements PubSubBroker {
 
   @Override
   public Future<String> publish(String topic, PubSubEvent event) {
-    Event outgoingEvent = new OutgoingEvent(event).toEvent();
-    PublishRequest request = PublishRequest.newBuilder().setTopic(topic).setEvent(outgoingEvent).build();
-    return sendWithToken(token -> client.send(PubSubServiceGrpcClient.Publish, request, token))
+    PublishRequest request = PublishRequest.newBuilder().setTopic(topic).setEvent(toEvent(event)).build();
+    return connection.send(token -> client.send(PubSubServiceGrpcClient.Publish, request, token))
         .map(PublishResponse::getEventId);
   }
 
@@ -81,107 +58,127 @@ final class PubSubBrokerImpl implements PubSubBroker {
   public Future<PubSubSubscription> subscription(SubscriptionOptions options) {
     Subscription request;
     try {
-      request = new SubscriptionOptionsRequest(options).toSubscription();
+      request = toSubscription(options);
     } catch (IllegalArgumentException failure) {
       return Future.failedFuture(failure);
     }
-    return sendWithToken(token -> client.send(PubSubServiceGrpcClient.CreateSubscription, request, token))
-        .map(this::addSubscription);
+    return connection.send(token -> client.send(PubSubServiceGrpcClient.CreateSubscription, request, token))
+        .compose(subscription -> {
+          PubSubSubscriptionImpl pubSubSubscription = new PubSubSubscriptionImpl(this, subscription.getName());
+          subscriptions.add(pubSubSubscription);
+          return Future.succeededFuture(pubSubSubscription);
+        });
   }
 
   @Override
   public Future<Boolean> deleteSubscription(String name) {
     DeleteSubscriptionRequest request = DeleteSubscriptionRequest.newBuilder().setName(name).build();
-    return sendWithToken(token -> client.send(PubSubServiceGrpcClient.DeleteSubscription, request, token))
+    return connection.send(token -> client.send(PubSubServiceGrpcClient.DeleteSubscription, request, token))
         .map(true)
-        .recover(failure -> hasStatus(failure, GrpcStatus.NOT_FOUND) ? Future.succeededFuture(false)
-            : Future.failedFuture(failure));
+        .recover(failure -> failure instanceof PubSubException pubSubException
+            && pubSubException.getStatus() == GrpcStatus.NOT_FOUND
+                ? Future.succeededFuture(false)
+                : Future.failedFuture(failure));
   }
 
   @Override
   public Future<Void> close() {
-    Future<String> connectionToken;
-    synchronized (this) {
-      isClosed = true;
-      connectionToken = token;
-    }
+    Future<String> token = connection.close();
     client.forget(this);
     List<Future<Void>> closures = List.copyOf(subscriptions).stream().map(PubSubSubscriptionImpl::close).toList();
     return Future.join(closures)
-        .compose(_ -> connectionToken)
-        .compose(this::disconnect)
-        .recover(failure -> hasStatus(failure, GrpcStatus.UNAUTHENTICATED) ? Future.succeededFuture()
-            : Future.failedFuture(failure));
+        .compose(_ -> token)
+        .compose(lastToken -> client.send(PubSubServiceGrpcClient.Disconnect, DisconnectRequest.getDefaultInstance(),
+            lastToken))
+        .<Void> mapEmpty()
+        .recover(failure -> failure instanceof PubSubException pubSubException
+            && pubSubException.getStatus() == GrpcStatus.UNAUTHENTICATED
+                ? Future.succeededFuture()
+                : Future.failedFuture(failure));
   }
 
-  /**
-   * @return the Vert.x instance of the client
-   */
   Vertx getVertx() {
     return client.getVertx();
   }
 
-  /**
-   * Opens a stream of the events of a subscription.
-   *
-   * @param subscription the name of the subscription
-   * @return the response, whose messages are the deliveries
-   */
-  Future<GrpcClientResponse<StreamEventsRequest, Delivery>> streamEvents(String subscription) {
-    StreamEventsRequest request = StreamEventsRequest.newBuilder().setName(subscription).build();
-    return sendWithToken(token -> client.openResponse(PubSubServiceGrpcClient.StreamEvents, request, token));
+  Future<GrpcClientResponse<PullRequest, Delivery>> pull(String subscription) {
+    PullRequest request = PullRequest.newBuilder().setName(subscription).build();
+    return connection.send(token -> client.openResponse(PubSubServiceGrpcClient.Pull, request, token));
   }
 
-  /**
-   * Acknowledges a delivery.
-   *
-   * @param request the acknowledgment
-   * @return done once the service applied it
-   */
   Future<Void> acknowledge(AcknowledgeRequest request) {
-    return sendWithToken(token -> client.send(PubSubServiceGrpcClient.Acknowledge, request, token)).mapEmpty();
+    return connection.send(token -> client.send(PubSubServiceGrpcClient.Acknowledge, request, token)).mapEmpty();
   }
 
-  /**
-   * Stops keeping a subscription that closed.
-   *
-   * @param subscription the subscription
-   */
   void forget(PubSubSubscriptionImpl subscription) {
     subscriptions.remove(subscription);
   }
 
-  private PubSubSubscription addSubscription(Subscription subscription) {
-    PubSubSubscriptionImpl pubSubSubscription = new PubSubSubscriptionImpl(this, subscription.getName());
-    subscriptions.add(pubSubSubscription);
-    return pubSubSubscription;
+  private Event toEvent(PubSubEvent event) {
+    Event.Builder message = Event.newBuilder();
+    if (event.getId() != null) {
+      message.setId(event.getId());
+    }
+    if (event.getSource() != null) {
+      message.setSource(event.getSource());
+    }
+    if (event.getType() != null) {
+      message.setType(event.getType());
+    }
+    event.getAttributes().forEach((name, text) -> message.putAttributes(name, AttributeValue.newBuilder()
+        .setCeString(text).build()));
+    if (event.getSubject() != null) {
+      message.putAttributes("subject", AttributeValue.newBuilder().setCeString(event.getSubject()).build());
+    }
+    if (event.getTime() != null) {
+      message.putAttributes("time", AttributeValue.newBuilder().setCeTimestamp(Timestamp.newBuilder().setSeconds(event
+          .getTime().getEpochSecond()).setNanos(event.getTime().getNano())).build());
+    }
+    if (event.getDataContentType() != null) {
+      message.putAttributes("datacontenttype", AttributeValue.newBuilder().setCeString(event.getDataContentType())
+          .build());
+    }
+    if (event.getData() != null) {
+      message.setBinaryData(ByteString.copyFrom(event.getData().getBytes()));
+    }
+    return message.build();
   }
 
-  private Future<Void> disconnect(String token) {
-    return client.send(PubSubServiceGrpcClient.Disconnect, DisconnectRequest.getDefaultInstance(), token).mapEmpty();
-  }
-
-  private <Result> Future<Result> sendWithToken(Function<String, Future<Result>> request) {
-    Future<String> requestToken;
-    synchronized (this) {
-      if (isClosed) {
-        return Future.failedFuture(new IllegalStateException("Broker '" + name + "' is closed."));
+  private Subscription toSubscription(SubscriptionOptions options) {
+    if (options.getName() == null) {
+      throw new IllegalArgumentException("Field 'name' is missing.");
+    }
+    if (options.getTopic() == null) {
+      throw new IllegalArgumentException("Field 'topic' is missing.");
+    }
+    if ((options.getDeadLetterTopic() == null) != (options.getMaximumAttempts() == 0)) {
+      throw new IllegalArgumentException("Fields 'deadLetterTopic' and 'maximumAttempts' must be set both or neither.");
+    }
+    Subscription.Builder subscription = Subscription.newBuilder().setName(options.getName()).setTopic(options
+        .getTopic());
+    if (options.getAcknowledgeDeadline() > 0) {
+      subscription.setAcknowledgeDeadline(Duration.newBuilder()
+          .setSeconds(options.getAcknowledgeDeadline() / 1000)
+          .setNanos((int) (options.getAcknowledgeDeadline() % 1000) * 1_000_000));
+    }
+    if (options.getMinimumBackoff() >= 0 || options.getMaximumBackoff() >= 0) {
+      RetryPolicy.Builder retryPolicy = RetryPolicy.newBuilder();
+      if (options.getMinimumBackoff() >= 0) {
+        retryPolicy.setMinimumBackoff(Duration.newBuilder()
+            .setSeconds(options.getMinimumBackoff() / 1000)
+            .setNanos((int) (options.getMinimumBackoff() % 1000) * 1_000_000));
       }
-      requestToken = token.failed() ? connectAgain(token) : token;
+      if (options.getMaximumBackoff() >= 0) {
+        retryPolicy.setMaximumBackoff(Duration.newBuilder()
+            .setSeconds(options.getMaximumBackoff() / 1000)
+            .setNanos((int) (options.getMaximumBackoff() % 1000) * 1_000_000));
+      }
+      subscription.setRetryPolicy(retryPolicy);
     }
-    return requestToken.compose(request).recover(failure -> hasStatus(failure, GrpcStatus.UNAUTHENTICATED)
-        ? connectAgain(requestToken).compose(request)
-        : Future.failedFuture(failure));
-  }
-
-  private synchronized Future<String> connectAgain(Future<String> staleToken) {
-    if (token == staleToken) {
-      connect();
+    if (options.getDeadLetterTopic() != null) {
+      subscription.setDeadLetter(DeadLetter.newBuilder().setTopic(options.getDeadLetterTopic()).setMaximumAttempts(options
+          .getMaximumAttempts()));
     }
-    return token;
-  }
-
-  private boolean hasStatus(Throwable failure, GrpcStatus status) {
-    return failure instanceof PubSubException pubSubException && pubSubException.getStatus() == status;
+    return subscription.build();
   }
 }

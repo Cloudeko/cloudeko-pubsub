@@ -5,7 +5,7 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.json.JsonObject;
 
 /**
- * Configuration for a {@link PubSubClient}: the socket of the service, required.
+ * The service's socket for a {@link PubSubClient}. It is required.
  */
 @DataObject
 @JsonGen(publicConverter = false)
@@ -26,17 +26,16 @@ public class PubSubClientOptions {
   }
 
   /**
-   * @return the path of the socket of the service, or {@code null} when it is not set
+   * @return the socket's path, or {@code null} when it is not set
    */
   public String getSocket() {
     return socket;
   }
 
   /**
-   * Set the path of the Unix domain socket of the service, such as {@code /var/lib/cloudeko/pubsub/pubsub.sock}. It is
-   * required.
+   * Set the path of the service's Unix domain socket, such as {@code /var/lib/cloudeko/pubsub/pubsub.sock}.
    *
-   * @param socket the path of the socket
+   * @param socket the socket's path
    * @return a reference to this, so the API can be used fluently
    */
   public PubSubClientOptions setSocket(String socket) {
@@ -48,7 +47,7 @@ public class PubSubClientOptions {
   }
 
   /**
-   * @return a JSON representation of the options
+   * @return the options as JSON
    */
   public JsonObject toJson() {
     JsonObject json = new JsonObject();

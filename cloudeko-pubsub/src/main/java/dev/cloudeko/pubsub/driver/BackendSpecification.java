@@ -6,29 +6,26 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 /**
- * What a backend is opened with: the memory of the service, or a SQL database with its credentials. Two connections
- * whose specifications have the same {@linkplain #toKey() key} share one backend. Its {@code toString} never shows a password.
+ * What a backend is opened with: the service's memory, or a SQL database and its credentials. Connections whose
+ * specifications have the same {@linkplain #toKey() key} share one backend. {@code toString} never shows a password.
  */
 public sealed interface BackendSpecification {
 
   /**
-   * Returns the name of the driver that opens the backend: the name of the field of the {@code driver} of the
-   * {@code ConnectRequest}, {@code memory} or {@code sql}.
-   *
-   * @return the name of the driver
+   * @return the name of the driver that opens it: {@code memory} or {@code sql}
    */
   String getDriverName();
 
   /**
-   * Returns the specification that names the backend of this one: the same specification, with the SHA-256 of the password in place of
-   * the password. Two specifications with the same key open the same backend, and a different password gives another key.
+   * Returns the specification with the password's SHA-256 in place of the password, so another password gives another
+   * key.
    *
    * @return the key
    */
   BackendSpecification toKey();
 
   /**
-   * The memory of the service.
+   * The service's memory.
    */
   record Memory() implements BackendSpecification {
 
@@ -46,9 +43,9 @@ public sealed interface BackendSpecification {
   /**
    * A SQL database.
    *
-   * @param url the URL of the database, without a user or a password, such as {@code postgresql://db:5432/events}
-   * @param username the user, or {@code null} when it is missing
-   * @param password the password of the user, or {@code null} when it is missing
+   * @param url the database's URL, without a user or a password, such as {@code postgresql://db:5432/events}
+   * @param username the user, or {@code null}
+   * @param password the user's password, or {@code null}
    */
   record Sql(String url, String username, String password) implements BackendSpecification {
 

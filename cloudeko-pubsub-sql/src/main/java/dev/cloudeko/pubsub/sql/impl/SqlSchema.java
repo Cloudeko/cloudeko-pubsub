@@ -12,33 +12,16 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * The tables of the brokers in one database, which it creates and upgrades as a backend opens. The table
- * {@code cloudeko_pubsub_schema} has a row for each migration that the database has. Each missing migration runs in a
- * transaction of its own, which first inserts its row: when another service applies the same migration at the same
- * time, its insert fails as a duplicate key, and the migration is left to it.
- *
- * <p>
- * A migration is the file {@code <VERSION>/<DIALECT>/V<VERSION>.sql} of {@code dev/cloudeko/pubsub/sql/migrations},
- * whose statements a blank line separates. MariaDB commits each {@code CREATE} by itself, so a migration that fails
- * there halfway leaves the tables it created.
- *
- * @param pool the pool of the database
- * @param dialect the name of the folder of the files of the database, such as {@code postgresql}
- * @param createTableStatement the statement that creates {@code cloudeko_pubsub_schema} when it is missing
- * @param isDuplicateKey whether a failure is the insert of a row whose key exists
+ * Creates and upgrades the brokers' tables as a backend opens. Each missing migration runs in its own transaction,
+ * which first inserts its row into {@code cloudeko_pubsub_schema}, so a second service that runs it at the same time
+ * fails on the duplicate key and leaves it. Its statements are in
+ * {@code dev/cloudeko/pubsub/sql/migrations/<VERSION>/<DIALECT>/V<VERSION>.sql}, separated by a blank line. MariaDB
+ * commits each {@code CREATE} on its own, so a migration that fails there halfway keeps the tables it created.
  */
 public record SqlSchema(Pool pool, String dialect, String createTableStatement, Predicate<Throwable> isDuplicateKey) {
 
-  /**
-   * The versions of the migrations, oldest first.
-   */
   static final List<String> VERSIONS = List.of("20261218133922");
 
-  /**
-   * Applies the migrations that the database is missing, oldest first.
-   *
-   * @return done once the database has every migration
-   */
   public Future<Void> migrate() {
     Future<Void> schema = pool.query(createTableStatement).execute().mapEmpty();
     for (String version : VERSIONS) {

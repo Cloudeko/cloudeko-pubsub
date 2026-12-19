@@ -2,7 +2,6 @@ package dev.cloudeko.pubsub.delivery;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.cloudeko.pubsub.api.v1.AcknowledgeRequest.Action;
 import dev.cloudeko.pubsub.api.v1.AttributeValue;
 import dev.cloudeko.pubsub.api.v1.DeadLetter;
 import dev.cloudeko.pubsub.api.v1.RetryPolicy;
@@ -95,71 +94,82 @@ class DeliveryPolicyTest {
   }
 
   @Nested
-  class Acknowledgments {
+  class Retries {
 
     @Test
-    void forgetsADeliveryOnAccept() {
-      RecordingDelivery delivery = new RecordingDelivery(1);
-
-      WITH_DEAD_LETTER.acknowledge(delivery, Action.ACCEPT, NOW);
-
-      assertThat(delivery.changes).containsExactly("forget");
-    }
-
-    @Test
-    void sendsADeliveryToRetryAgainAfterItsBackoff() {
+    void sendsADeliveryAgainAfterItsBackoff() {
       RecordingDelivery delivery = new RecordingDelivery(2);
 
-      WITH_DEAD_LETTER.acknowledge(delivery, Action.RETRY, NOW);
+      WITH_DEAD_LETTER.retry(delivery, NOW);
 
       assertThat(delivery.changes).containsExactly("sendAgain " + NOW.plusSeconds(20));
     }
 
     @Test
-    void movesADeliveryToRetryToTheDeadLetterTopicAfterItsMaximumAttempts() {
+    void movesADeliveryToTheDeadLetterTopicAfterItsMaximumAttempts() {
       RecordingDelivery delivery = new RecordingDelivery(3);
 
-      WITH_DEAD_LETTER.acknowledge(delivery, Action.RETRY, NOW);
+      WITH_DEAD_LETTER.retry(delivery, NOW);
 
-      assertThat(delivery.changes).containsExactly("moveToDeadLetter dead attempts orders");
+      assertThat(delivery.changes).containsExactly("moveToDeadLetter dead orders 1");
+    }
+
+    @Test
+    void movesADeliveryPastItsMaximumAttemptsToTheDeadLetterTopic() {
+      RecordingDelivery delivery = new RecordingDelivery(4);
+
+      WITH_DEAD_LETTER.retry(delivery, NOW);
+
+      assertThat(delivery.changes).containsExactly("moveToDeadLetter dead orders 1");
     }
 
     @Test
     void retriesADeliveryOfASubscriptionWithoutADeadLetterTopicForever() {
       RecordingDelivery delivery = new RecordingDelivery(1000);
 
-      WITHOUT_DEAD_LETTER.acknowledge(delivery, Action.RETRY, NOW);
+      WITHOUT_DEAD_LETTER.retry(delivery, NOW);
 
       assertThat(delivery.changes).containsExactly("sendAgain " + NOW.plusSeconds(600));
     }
+  }
+
+  @Nested
+  class Deadlines {
 
     @Test
-    void movesADeliveryOnRejectToTheDeadLetterTopic() {
+    void movesTheDeadlineOfALeaseToNowPlusTheDeadline() {
       RecordingDelivery delivery = new RecordingDelivery(1);
 
-      WITH_DEAD_LETTER.acknowledge(delivery, Action.REJECT, NOW);
+      WITH_DEAD_LETTER.setDeadline(delivery, Duration.ofSeconds(30), NOW);
 
-      assertThat(delivery.changes).containsExactly("moveToDeadLetter dead reject orders");
+      assertThat(delivery.changes).containsExactly("changeDeadline " + NOW.plusSeconds(30));
     }
 
     @Test
-    void forgetsADeliveryOnRejectWithoutADeadLetterTopic() {
-      RecordingDelivery delivery = new RecordingDelivery(1);
+    void movesTheDeadlineOfALeaseAtItsMaximumAttemptsWithoutARetry() {
+      RecordingDelivery delivery = new RecordingDelivery(3);
 
-      WITHOUT_DEAD_LETTER.acknowledge(delivery, Action.REJECT, NOW);
+      WITH_DEAD_LETTER.setDeadline(delivery, Duration.ofMillis(1), NOW);
 
-      assertThat(delivery.changes).containsExactly("forget");
+      assertThat(delivery.changes).containsExactly("changeDeadline " + NOW.plusMillis(1));
     }
 
     @Test
-    void failsWithActionUnspecified() {
+    void retriesADeliveryForADeadlineOfZero() {
       RecordingDelivery delivery = new RecordingDelivery(1);
 
-      Future<Void> acknowledgment = WITH_DEAD_LETTER.acknowledge(delivery, Action.ACTION_UNSPECIFIED, NOW);
+      WITH_DEAD_LETTER.setDeadline(delivery, Duration.ZERO, NOW);
 
-      assertThat(acknowledgment.cause()).isInstanceOf(IllegalArgumentException.class).hasMessageContaining(
-          "'ACTION_UNSPECIFIED'");
-      assertThat(delivery.changes).isEmpty();
+      assertThat(delivery.changes).containsExactly("sendAgain " + NOW.plusSeconds(10));
+    }
+
+    @Test
+    void movesADeliveryToTheDeadLetterTopicForADeadlineOfZeroAfterItsMaximumAttempts() {
+      RecordingDelivery delivery = new RecordingDelivery(3);
+
+      WITH_DEAD_LETTER.setDeadline(delivery, Duration.ZERO, NOW);
+
+      assertThat(delivery.changes).containsExactly("moveToDeadLetter dead orders 1");
     }
   }
 
@@ -184,6 +194,12 @@ class DeliveryPolicyTest {
     }
 
     @Override
+    public Future<Void> changeDeadline(Instant deadline) {
+      changes.add("changeDeadline " + deadline);
+      return Future.succeededFuture();
+    }
+
+    @Override
     public Future<Void> sendAgain(Instant dueTime) {
       changes.add("sendAgain " + dueTime);
       return Future.succeededFuture();
@@ -191,8 +207,8 @@ class DeliveryPolicyTest {
 
     @Override
     public Future<Void> moveToDeadLetter(String topic, Map<String, AttributeValue> attributes) {
-      changes.add("moveToDeadLetter " + topic + " " + attributes.get("deadletterreason").getCeString() + " "
-          + attributes.get("deadlettersource").getCeString());
+      changes.add("moveToDeadLetter " + topic + " " + attributes.get("deadlettersource").getCeString() + " "
+          + attributes.size());
       return Future.succeededFuture();
     }
   }

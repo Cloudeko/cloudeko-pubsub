@@ -1,6 +1,5 @@
 package dev.cloudeko.pubsub.memory.impl;
 
-import dev.cloudeko.pubsub.api.v1.AcknowledgeRequest.Action;
 import dev.cloudeko.pubsub.api.v1.Event;
 import dev.cloudeko.pubsub.api.v1.Subscription;
 import dev.cloudeko.pubsub.driver.Broker;
@@ -8,15 +7,12 @@ import dev.cloudeko.pubsub.driver.Lease;
 import io.vertx.core.Future;
 import io.vertx.grpc.common.GrpcStatus;
 import io.vertx.grpc.server.StatusException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
-/**
- * A broker in memory: its subscriptions by name, each with its deliveries. An event lives in the deliveries that hold
- * it, and goes with the last of them.
- */
 final class MemoryBroker implements Broker {
 
   private final String name;
@@ -40,10 +36,10 @@ final class MemoryBroker implements Broker {
   }
 
   @Override
-  public Future<Subscription> createSubscription(Subscription settings) {
-    MemorySubscription subscription = subscriptionByName.computeIfAbsent(settings.getName(),
-        _ -> new MemorySubscription(this, settings));
-    return Future.succeededFuture(subscription.getSubscription());
+  public Future<Subscription> createSubscription(Subscription subscription) {
+    MemorySubscription memorySubscription = subscriptionByName.computeIfAbsent(subscription.getName(),
+        _ -> new MemorySubscription(this, subscription));
+    return Future.succeededFuture(memorySubscription.getSubscription());
   }
 
   @Override
@@ -69,8 +65,13 @@ final class MemoryBroker implements Broker {
   }
 
   @Override
-  public Future<Void> acknowledge(String subscriptionName, String deliveryId, Action action) {
-    return findSubscription(subscriptionName).compose(subscription -> subscription.acknowledge(deliveryId, action));
+  public Future<Void> acknowledge(String subscriptionName, List<String> acknowledgeIds) {
+    return findSubscription(subscriptionName).compose(subscription -> subscription.acknowledge(acknowledgeIds));
+  }
+
+  @Override
+  public Future<Void> setDeadline(String subscriptionName, List<String> acknowledgeIds, Duration deadline) {
+    return findSubscription(subscriptionName).compose(subscription -> subscription.setDeadline(acknowledgeIds, deadline));
   }
 
   private Future<MemorySubscription> findSubscription(String name) {

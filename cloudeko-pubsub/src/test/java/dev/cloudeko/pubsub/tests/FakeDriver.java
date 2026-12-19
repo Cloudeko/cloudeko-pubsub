@@ -1,6 +1,5 @@
 package dev.cloudeko.pubsub.tests;
 
-import dev.cloudeko.pubsub.api.v1.AcknowledgeRequest.Action;
 import dev.cloudeko.pubsub.api.v1.Event;
 import dev.cloudeko.pubsub.api.v1.Subscription;
 import dev.cloudeko.pubsub.driver.Backend;
@@ -11,6 +10,7 @@ import dev.cloudeko.pubsub.driver.Lease;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -37,7 +37,7 @@ public final class FakeDriver implements Driver {
   public Backend createBackend() {
     return new Backend() {
       @Override
-      public Broker broker(String name) {
+      public Broker getBroker(String name) {
         return new FakeBroker(name);
       }
 
@@ -99,7 +99,12 @@ public final class FakeDriver implements Driver {
     }
 
     @Override
-    public Future<Void> acknowledge(String subscription, String deliveryId, Action action) {
+    public Future<Void> acknowledge(String subscription, List<String> acknowledgeIds) {
+      return Future.succeededFuture();
+    }
+
+    @Override
+    public Future<Void> setDeadline(String subscription, List<String> acknowledgeIds, Duration deadline) {
       return Future.succeededFuture();
     }
   }
