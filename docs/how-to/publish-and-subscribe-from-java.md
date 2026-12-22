@@ -2,15 +2,15 @@
 
 1. Import the Vert.x BOM `io.vertx:vertx-dependencies` 5.2.1 or later, and add the API:
 
-   <!-- x-release-please-start-version -->
+   <!-- x-release-please-released-start-version -->
    ```xml
    <dependency>
      <groupId>dev.cloudeko</groupId>
      <artifactId>cloudeko-pubsub-api</artifactId>
-     <version>0.1.1-SNAPSHOT</version>
+     <version>0.1.0</version>
    </dependency>
    ```
-   <!-- x-release-please-end -->
+   <!-- x-release-please-released-end -->
 
 2. Create a client on the service's socket, and connect to a broker:
 
