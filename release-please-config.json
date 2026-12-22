@@ -12,11 +12,6 @@
     ".": {
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        "cloudeko-pubsub-api/pom.xml",
-        "cloudeko-pubsub/pom.xml",
-        "cloudeko-pubsub-memory/pom.xml",
-        "cloudeko-pubsub-sql/pom.xml",
-        "cloudeko-pubsub-dist/pom.xml",
         "docs/how-to/publish-and-subscribe-from-java.md"
       ]
     }
