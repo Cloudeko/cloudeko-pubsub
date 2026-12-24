@@ -45,7 +45,7 @@
     <github.repository>cloudeko-pubsub</github.repository>
 
     <cloudeko-data.version>0.1.1</cloudeko-data.version>
-    <cloudeko-schema.version>0.1.1</cloudeko-schema.version>
+    <cloudeko-schema.version>0.1.4</cloudeko-schema.version>
   </properties>
 
   <dependencyManagement>
